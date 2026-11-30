@@ -423,50 +423,70 @@ def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_labe
 
 
 def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: bool):
-    LOGS_DIR.mkdir(exist_ok=True)
-    ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
     log_file = LOGS_DIR / f"run_{ts}.log"
+    runner_script = LOGS_DIR / f"_ui_runner_{ts}.py"
 
-    runner_script = BASE_DIR / "_ui_runner_job.py"
-    models_repr = repr(selected_models)
-    apply_flag = "--apply" if apply_changes else ""
-    skip_flag = "--skip-catalog-refresh" if skip_refresh else ""
+    cmd = [
+        sys.executable,
+        "-u",
+        str(BASE_DIR / "scheduled_run.py"),
+        "--approve-all",
+    ]
+    if apply_changes:
+        cmd.append("--apply")
+    if skip_refresh:
+        cmd.append("--skip-catalog-refresh")
+    if selected_models:
+        cmd.extend(["--models", *selected_models])
 
-    script_code = f'''import subprocess, sys
-from pathlib import Path
-
-folder = Path({repr(str(BASE_DIR))})
-models = {models_repr}
-log_path = Path({repr(str(log_file))})
-
-cmd = [sys.executable, "-u", str(folder / "scheduled_run.py"), "--approve-all"]
-if {repr(bool(apply_flag))}:
-    cmd.append("--apply")
-if {repr(bool(skip_flag))}:
-    cmd.append("--skip-catalog-refresh")
-if models:
-    cmd.append("--models")
-    cmd.extend(models)
-
-with open(log_path, "w", encoding="utf-8") as lf:
-    lf.write(f"=== Starting UI Run at {{ {repr(ts)} }} ===\\n")
-    lf.flush()
-    proc = subprocess.Popen(cmd, cwd=str(folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    for line in proc.stdout:
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        lf.write(line)
-        lf.flush()
-    proc.wait()
-'''
-    runner_script.write_text(script_code, encoding="utf-8")
-    subprocess.Popen(
-        [sys.executable, "-u", str(runner_script)],
-        cwd=str(BASE_DIR),
-        creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0,
+    script_code = (
+        "import subprocess\n"
+        "from pathlib import Path\n"
+        f"folder = Path({str(BASE_DIR)!r})\n"
+        f"log_path = Path({str(log_file)!r})\n"
+        f"cmd = {cmd!r}\n"
+        'with log_path.open("a", encoding="utf-8") as log:\n'
+        "    try:\n"
+        "        result = subprocess.run(\n"
+        "            cmd, cwd=str(folder),\n"
+        "            stdout=log, stderr=subprocess.STDOUT,\n"
+        "        )\n"
+        "    except Exception as exc:\n"
+        '        log.write(f"\\n=== Run Finished: launcher FAILED: {exc} ===\\n")\n'
+        "        log.flush()\n"
+        "        raise\n"
+        "    else:\n"
+        '        log.write(f"\\n=== Run Finished: process exit code {result.returncode} ===\\n")\n'
+        "        log.flush()\n"
+        "        raise SystemExit(result.returncode)\n"
     )
-    return log_file.name
 
+    runner_script.write_text(script_code, encoding="utf-8")
+    mode = "LIVE" if apply_changes else "PREVIEW"
+
+    try:
+        with log_file.open("w", encoding="utf-8") as log:
+            log.write(f"=== Starting UI Run at {ts} | {mode} ===\n")
+            log.flush()
+
+            subprocess.Popen(
+                [sys.executable, "-u", str(runner_script)],
+                cwd=str(BASE_DIR),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=(os.name != "nt"),
+                creationflags=(
+                    subprocess.CREATE_NEW_PROCESS_GROUP
+                    if os.name == "nt" else 0
+                ),
+            )
+    except Exception as exc:
+        st.error(f"Could not start repricing: {exc}")
+        st.stop()
+
+    return log_file.name
 
 # Load core datasets using mtime-aware caching
 df_report_full = load_csv_cached(str(REPORT_CSV), get_mtime(REPORT_CSV))
