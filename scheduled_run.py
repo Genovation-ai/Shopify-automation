@@ -20,14 +20,8 @@ from batch_proposals import FIELDS as PROPOSAL_FIELDS, read_variant, validate_id
 
 folder = Path(__file__).resolve().parent
 def get_step_factor() -> Decimal:
-    cfg_p = folder / "pricing_config.json"
-    if cfg_p.exists():
-        try:
-            pct = Decimal(str(json.loads(cfg_p.read_text(encoding="utf-8")).get("step_down_pct", 5.0)))
-            return (Decimal("100") - pct) / Decimal("100")
-        except Exception:
-            pass
-    return Decimal("0.95")
+    from pricing_rules import load_step_factor
+    return load_step_factor(folder / "pricing_config.json")
 
 STEP_FACTOR = get_step_factor()
 
@@ -117,13 +111,13 @@ def build_fallback_grade_proposals(group_targets, condition, grade_prices):
             exc_price = Decimal(exc_info["price"])
             vg_target = q2(exc_price * STEP_FACTOR)
             est_price = q2(vg_target * STEP_FACTOR)
-            basis_note = f"5% below Very Good (Exc=${exc_price:.2f}; no BestBuy Good offer)"
+            basis_note = f"{(1 - STEP_FACTOR) * 100:.1f}% below Very Good (Exc=${exc_price:.2f}; no BestBuy Good offer)"
             ref_info = exc_info
         elif condition == "Fair":
             if good_info:
                 good_price = Decimal(good_info["price"])
                 est_price = q2(good_price * STEP_FACTOR)
-                basis_note = f"5% below Good (${good_price:.2f}; no BestBuy Fair offer)"
+                basis_note = f"{(1 - STEP_FACTOR) * 100:.1f}% below Good (${good_price:.2f}; no BestBuy Fair offer)"
                 ref_info = good_info
             elif vg_info:
                 vg_price = Decimal(vg_info["price"])
@@ -204,24 +198,24 @@ def cap_proposals_below_upper_grades(proposals, condition, grade_prices):
             max_good = q2(vg_target * STEP_FACTOR)
             if proposed >= exc_price or proposed > max_good:
                 cap_price = max_good
-                cap_note = f"Capped -5% below Very Good (Exc=${exc_price:.2f})"
+                cap_note = f"Capped -{(1 - STEP_FACTOR) * 100:.1f}% below Very Good (Exc=${exc_price:.2f})"
         elif condition == "Fair":
             if good_info:
                 good_price = Decimal(good_info["price"])
                 max_fair = q2(good_price * STEP_FACTOR)
-                if proposed >= good_price:
+                if proposed > max_fair:
                     cap_price = max_fair
-                    cap_note = f"Capped -5% below Good (${good_price:.2f})"
+                    cap_note = f"Capped -{(1 - STEP_FACTOR) * 100:.1f}% below Good (${good_price:.2f})"
             elif vg_info:
                 vg_price = Decimal(vg_info["price"])
                 max_fair = q2(q2(vg_price * STEP_FACTOR) * STEP_FACTOR)
-                if proposed >= vg_price:
+                if proposed > max_fair:
                     cap_price = max_fair
                     cap_note = f"Capped below Very Good (${vg_price:.2f})"
             elif exc_info:
                 exc_price = Decimal(exc_info["price"])
                 max_fair = q2(q2(q2(exc_price * STEP_FACTOR) * STEP_FACTOR) * STEP_FACTOR)
-                if proposed >= exc_price:
+                if proposed > max_fair:
                     cap_price = max_fair
                     cap_note = f"Capped below Excellent (${exc_price:.2f})"
 
@@ -272,7 +266,7 @@ def build_very_good_proposals(vg_targets, grade_prices):
         elif exc_info and not good_info:
             exc_price = Decimal(exc_info["price"])
             est_price = q2(exc_price * STEP_FACTOR)
-            basis_note = f"5% below Excellent (${exc_price:.2f}); no Good offer"
+            basis_note = f"{(1 - STEP_FACTOR) * 100:.1f}% below Excellent (${exc_price:.2f}); no Good offer"
             src_url = exc_info["url"]
             src_vid = exc_info["variant_id"]
         elif good_info and not exc_info:
@@ -292,10 +286,10 @@ def build_very_good_proposals(vg_targets, grade_prices):
 
             if good_info.get("capped") or good_price >= exc_price:
                 est_price = vg_cap
-                basis_note = f"5% below Excellent (${exc_price:.2f}); Good capped at ${good_price:.2f}"
+                basis_note = f"{(1 - STEP_FACTOR) * 100:.1f}% below Excellent (${exc_price:.2f}); Good capped at ${good_price:.2f}"
             else:
                 est_price = q2((good_price + exc_price) / Decimal("2"))
-                if est_price >= exc_price:
+                if est_price > vg_cap:
                     est_price = vg_cap
                 basis_note = f"Good=${good_price:.2f}; Excellent=${exc_price:.2f}"
             src_url = f"{good_info['url']} | {exc_info['url']}"

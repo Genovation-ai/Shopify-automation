@@ -162,16 +162,18 @@ def load_audit_log_cached(path_str: str, mtime: float) -> pd.DataFrame:
 
 
 def load_pricing_config():
-    from pricing_rules import load_undercut
+    from pricing_rules import load_undercut, load_step_factor
+
     try:
         undercut = load_undercut(CONFIG_JSON)
+        factor = load_step_factor(CONFIG_JSON)
     except ValueError as exc:
         st.error(str(exc))
         st.stop()
-    cfg = load_json_file(CONFIG_JSON, {"undercut_cad": 3.00, "step_down_pct": 5.0})
+
     return {
         "undercut_cad": float(undercut),
-        "step_down_pct": parse_positive_float(cfg.get("step_down_pct", 5.0), 5.0),
+        "step_down_pct": float((Decimal("1") - factor) * 100),
     }
 
 
