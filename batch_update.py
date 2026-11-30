@@ -146,7 +146,7 @@ mutation UpdatePrice(
 def api(query, variables):
     response = requests.post(
         f"https://{shopify.domain}/admin/api/2026-10/graphql.json",
-        headers={"X-Shopify-Access-Token": shopify.token},
+        headers={"X-Shopify-Access-Token": shopify.get_access_token()},
         json={"query": query, "variables": variables},
         timeout=30,
         allow_redirects=False,

@@ -107,7 +107,7 @@ try:
 
     response = requests.post(
         f"https://{shopify.domain}/admin/api/2026-10/graphql.json",
-        headers={"X-Shopify-Access-Token": shopify.token},
+        headers={"X-Shopify-Access-Token": shopify.get_access_token()},
         json={
             "query": mutation,
             "variables": {

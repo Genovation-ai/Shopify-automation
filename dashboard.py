@@ -396,7 +396,7 @@ def _push_manual_shopify_price_unlocked(variant_id: str, new_price_cad: float, r
         """
         resp = requests.post(
             f"https://{shopify.domain}/admin/api/2026-10/graphql.json",
-            headers={"X-Shopify-Access-Token": shopify.token},
+            headers={"X-Shopify-Access-Token": shopify.get_access_token()},
             json={
                 "query": mutation,
                 "variables": {

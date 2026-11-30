@@ -4,6 +4,7 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
+from shopify_auth import get_access_token
 
 # Load the .env file beside this script.
 load_dotenv(Path(__file__).with_name(".env"))
@@ -47,25 +48,7 @@ query {
 """
 
 try:
-    token_response = requests.post(
-        f"https://{domain}/admin/oauth/access_token",
-        data={
-            "grant_type": "client_credentials",
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-        timeout=30,
-        allow_redirects=False,
-    )
-
-    if token_response.status_code != 200:
-        raise SystemExit(
-            f"HOLD: Shopify login failed (HTTP {token_response.status_code})."
-        )
-
-    token = token_response.json().get("access_token")
-    if not token:
-        raise SystemExit("HOLD: Shopify did not return an access token.")
+    token = get_access_token()
 
     response = requests.post(
         f"https://{domain}/admin/api/2026-10/graphql.json",
