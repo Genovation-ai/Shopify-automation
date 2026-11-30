@@ -16,6 +16,53 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Dashboard login
+import hmac
+import time
+
+
+def require_dashboard_login():
+    expected = os.environ.get("DASHBOARD_PASSWORD", "")
+
+    if not expected:
+        st.error("Dashboard access is disabled: configure DASHBOARD_PASSWORD.")
+        st.stop()
+
+    def check_password():
+        entered = st.session_state.pop("_login_password", "")
+        valid = hmac.compare_digest(
+            entered.encode("utf-8"),
+            expected.encode("utf-8"),
+        )
+        st.session_state["_login_until"] = (
+            time.time() + 8 * 60 * 60 if valid else 0
+        )
+        st.session_state["_login_failed"] = not valid
+
+    if time.time() >= st.session_state.get("_login_until", 0):
+        st.title("Tech Genius")
+        st.caption("Sign in to access the repricing dashboard.")
+
+        with st.form("_login_form"):
+            st.text_input(
+                "Password",
+                type="password",
+                key="_login_password",
+            )
+            st.form_submit_button("Sign in", on_click=check_password)
+
+        if st.session_state.get("_login_failed"):
+            st.error("Incorrect password.")
+
+        st.stop()
+
+    if st.sidebar.button("Sign out", key="_logout"):
+        st.session_state.clear()
+        st.rerun()
+
+
+require_dashboard_login()
+
 BASE_DIR = Path(__file__).resolve().parent
 LOGS_DIR = BASE_DIR / "logs"
 REPORT_CSV = BASE_DIR / "catalogue_report.csv"
