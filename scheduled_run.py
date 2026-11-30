@@ -1,4 +1,4 @@
-﻿"""Non-interactive twice-daily orchestrator for Amazon.ca + BestBuy.ca + 5% Grade Hierarchy -> Shopify."""
+"""Non-interactive twice-daily orchestrator for Amazon.ca + BestBuy.ca + 5% Grade Hierarchy -> Shopify."""
 import argparse
 import json
 import subprocess
@@ -398,7 +398,7 @@ def main():
                 cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
-                subprocess.run(cmd, cwd=folder)
+                subprocess.run(cmd, cwd=folder, check=True)
                 updates = {r["variant_id"]: r for r in read_rows(folder / "batch_update_results.csv")}
                 for r in vg_report:
                     if r["variant_id"] in updates:
@@ -428,7 +428,7 @@ def main():
         write_rows(folder / "verified_offers.csv", offers, OFFER_FIELDS)
 
         if any(o["status"] == "VERIFIED" for o in offers):
-            prop_res = subprocess.run([sys.executable, "-u", str(folder / "batch_proposals.py")], cwd=folder)
+            prop_res = subprocess.run([sys.executable, "-u", str(folder / "batch_proposals.py")], cwd=folder, check=True)
             if prop_res.returncode == 0:
                 proposals = read_rows(folder / "batch_price_proposals.csv")
                 was_capped = cap_proposals_below_upper_grades(proposals, condition, grade_prices)
@@ -438,7 +438,7 @@ def main():
                 cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
-                subprocess.run(cmd, cwd=folder)
+                subprocess.run(cmd, cwd=folder, check=True)
                 updates = read_rows(folder / "batch_update_results.csv")
                 state = "PREVIEW" if not args.apply else "HOLD"
                 group_rep = report_rows(group_targets, [], offers, proposals, updates, state)
@@ -453,7 +453,7 @@ def main():
                 cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
-                subprocess.run(cmd, cwd=folder)
+                subprocess.run(cmd, cwd=folder, check=True)
                 updates = {r["variant_id"]: r for r in read_rows(folder / "batch_update_results.csv")}
                 for r in fb_report:
                     if r["variant_id"] in updates:
