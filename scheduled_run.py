@@ -348,7 +348,7 @@ def build_very_good_proposals(vg_targets, grade_prices):
 def _main_unlocked():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply price changes to Shopify.")
-    parser.add_argument("--approve-all", action="store_true", help="Auto-approve all active catalogue variants before running.")
+    parser.add_argument("--approve-all", action="store_true", help="Approve only the selected, unpinned catalogue targets before running.")
     parser.add_argument("--models", nargs="+", help="Optional filter for specific iPhone models.")
     parser.add_argument("--skip-catalog-refresh", action="store_true", help="Reuse existing competitor_searches.csv.")
     args = parser.parse_args()
@@ -367,14 +367,14 @@ def _main_unlocked():
     targets = [t for t in all_targets if t["variant_id"] not in pinned_ids]
     if args.models:
         wanted = set(args.models)
-        targets = [t for t in all_targets if t["product_title"] in wanted]
+        targets = [t for t in targets if t["product_title"] in wanted]
 
     if not targets:
         raise SystemExit("HOLD: No eligible targets found in competitor_searches.csv.")
 
     if args.approve_all:
-        approve_targets(folder, all_targets)
-        print(f"Approved {len(all_targets)} total variants in approved_targets.json.", flush=True)
+        approve_targets(folder, targets)
+        print(f"Approved {len(targets)} selected eligible variants in approved_targets.json.", flush=True)
 
     grade_order = {"Excellent": 0, "Good": 1, "Very Good": 2, "Fair": 3}
     groups = {}
