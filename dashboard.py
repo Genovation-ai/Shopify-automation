@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 import subprocess
 import sys
@@ -352,10 +352,25 @@ def build_structured_updates_table(df_audit: pd.DataFrame, df_report: pd.DataFra
 
 
 def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_label: str = "Manual Review Approval") -> tuple[bool, str]:
+    from run_lock import RunAlreadyActive, exclusive_run
+
+    try:
+        with exclusive_run(BASE_DIR / ".repricer.lock"):
+            return _push_manual_shopify_price_unlocked(
+                variant_id, new_price_cad, reason_label
+            )
+    except RunAlreadyActive:
+        return False, "Another repricing or manual update is active. Try again after it finishes."
+
+
+def _push_manual_shopify_price_unlocked(variant_id: str, new_price_cad: float, reason_label: str = "Manual Review Approval") -> tuple[bool, str]:
     try:
         price_dec = Decimal(str(new_price_cad))
+        if not price_dec.is_finite() or price_dec <= 0:
+            return False, "Price must be a finite amount greater than $0.00 CAD."
+        price_dec = price_dec.quantize(Decimal("0.01"))
         if price_dec <= 0:
-            return False, "Price must be greater than $0.00 CAD."
+            return False, "Price must be at least $0.01 CAD."
         price_str = f"{price_dec:.2f}"
 
         import shopify_check as shopify
@@ -385,10 +400,41 @@ def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_labe
             },
             timeout=30,
         )
+        resp.raise_for_status()
+        if resp.status_code != 200:
+            return False, f"Unexpected Shopify HTTP status: {resp.status_code}"
+
         data = resp.json()
-        errors = data.get("data", {}).get("productVariantsBulkUpdate", {}).get("userErrors", [])
-        if errors:
-            return False, str(errors)
+        if data.get("errors"):
+            return False, f"Shopify GraphQL errors: {data['errors']}"
+
+        payload = (data.get("data") or {}).get("productVariantsBulkUpdate")
+        if not isinstance(payload, dict):
+            return False, "Shopify returned no update confirmation. Check the current price before retrying."
+
+        if payload.get("userErrors"):
+            return False, f"Shopify rejected the update: {payload['userErrors']}"
+
+        returned = [
+            item for item in (payload.get("productVariants") or [])
+            if item.get("id") == variant_id
+        ]
+        if len(returned) != 1:
+            return False, "Shopify did not confirm the requested variant. Check its current price before retrying."
+
+        confirmed_price = Decimal(str(returned[0].get("price")))
+        if not confirmed_price.is_finite() or confirmed_price != price_dec:
+            return False, "Shopify returned a different price. Update is not verified."
+
+        saved = read_variant(variant_id)
+        saved_price = Decimal(str(saved.get("price")))
+        if (
+            saved.get("id") != variant_id
+            or saved.get("product", {}).get("id") != product_id
+            or not saved_price.is_finite()
+            or saved_price != price_dec
+        ):
+            return False, "Shopify readback did not match the requested update. Check the current price before retrying."
 
         if REPORT_CSV.exists():
             df_rep = pd.read_csv(REPORT_CSV, dtype={"variant_id": str})
