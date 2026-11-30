@@ -345,7 +345,7 @@ def build_very_good_proposals(vg_targets, grade_prices):
     return proposals, report
 
 
-def main():
+def _main_unlocked():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Apply price changes to Shopify.")
     parser.add_argument("--approve-all", action="store_true", help="Auto-approve all active catalogue variants before running.")
@@ -483,6 +483,17 @@ def main():
 
     print(f"\n=== Run Finished at {datetime.now().astimezone().isoformat(timespec='seconds')} ===", flush=True)
     print(f"Summary saved to catalogue_report.csv ({len(master_report)} total variants) and price_update_log.jsonl.")
+
+
+def main():
+    from run_lock import RunAlreadyActive, exclusive_run
+
+    try:
+        with exclusive_run(folder / ".repricer.lock"):
+            _main_unlocked()
+    except RunAlreadyActive as exc:
+        print(f"HOLD: {exc}", flush=True)
+        raise SystemExit(75)
 
 
 if __name__ == "__main__":
