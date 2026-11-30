@@ -162,9 +162,15 @@ def load_audit_log_cached(path_str: str, mtime: float) -> pd.DataFrame:
 
 
 def load_pricing_config():
+    from pricing_rules import load_undercut
+    try:
+        undercut = load_undercut(CONFIG_JSON)
+    except ValueError as exc:
+        st.error(str(exc))
+        st.stop()
     cfg = load_json_file(CONFIG_JSON, {"undercut_cad": 3.00, "step_down_pct": 5.0})
     return {
-        "undercut_cad": parse_positive_float(cfg.get("undercut_cad", 3.00), 3.00),
+        "undercut_cad": float(undercut),
         "step_down_pct": parse_positive_float(cfg.get("step_down_pct", 5.0), 5.0),
     }
 
@@ -960,7 +966,7 @@ with tab_rules:
         )
 
         if st.button("💾 Save Pricing Rules", type="primary"):
-            save_json_file(CONFIG_JSON, {"undercut_cad": new_undercut, "step_down_pct": new_step_pct})
+            save_json_file(CONFIG_JSON, {"undercut_cad": round(new_undercut, 2), "step_down_pct": new_step_pct})
             st.success(f"Saved rules: -${new_undercut:.2f} CAD undercut and -{new_step_pct:.1f}% step-down per grade.")
 
     with r_col2:

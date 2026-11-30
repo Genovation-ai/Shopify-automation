@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from pricing_rules import load_undercut
 
 import requests
 from agent_support import ALL_CONDITIONS, approval_records, fresh, is_approved, read_rows, write_rows
@@ -220,6 +221,7 @@ try:
     if shopify.domain != "shop-techgenius.myshopify.com":
         raise ValueError("Unexpected Shopify store.")
 
+    undercut = load_undercut(folder / "pricing_config.json")
     changes = []
     approved = approval_records(folder)
     if shopify.data["shop"]["currencyCode"] != "CAD":
@@ -234,12 +236,20 @@ try:
         target = Decimal(proposal["proposed_price_cad"])
         competitor = Decimal(proposal["competitor_price_cad"])
         is_estimated = proposal.get("pricing_basis") == "ESTIMATED_GRADE_PRICE"
+        recorded_discount = (
+            Decimal(proposal.get("discount_cad", "NaN"))
+            if not is_estimated else Decimal("0")
+        )
 
         if (
             not target.is_finite()
             or not competitor.is_finite()
             or target <= 0
-            or (not is_estimated and target != competitor - Decimal("3.00"))
+            or (not is_estimated and (
+                not recorded_discount.is_finite()
+                or recorded_discount != undercut
+                or target != competitor - undercut
+            ))
             or (is_estimated and target != competitor)
             or proposal["condition"] not in ALL_CONDITIONS
         ):

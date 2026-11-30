@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from pricing_rules import load_undercut
 import requests
 import shopify_check as shopify
 from agent_support import (SOURCE_CONDITIONS, choose_offer, fresh, offer_key,
@@ -74,6 +75,7 @@ if __name__ == "__main__":
     try:
         # Clear older proposals even when every current offer is on HOLD or stale.
         write_rows(folder / "batch_price_proposals.csv", [], FIELDS)
+        undercut = load_undercut(folder / "pricing_config.json")
         if shopify.domain != "shop-techgenius.myshopify.com" or shopify.data["shop"]["currencyCode"] != "CAD":
             raise ValueError("Unexpected Shopify store or currency.")
 
@@ -115,7 +117,7 @@ if __name__ == "__main__":
                 or not re.fullmatch(url_pattern, offer.get("source_url", ""))):
                 raise ValueError("Unexpected verified source offer details.")
             price = Decimal(offer["price_cad"])
-            if not price.is_finite() or price <= Decimal("3.00"):
+            if not price.is_finite() or price <= undercut:
                 raise ValueError("Invalid source offer price.")
             source_id = offer["shopify_variant_id"]
             if source_id not in checked_sources:
@@ -143,14 +145,14 @@ if __name__ == "__main__":
             if not current.is_finite() or current < 0:
                 raise ValueError("Invalid current Shopify price.")
             competitor = Decimal(offer["price_cad"])
-            proposed = competitor - Decimal("3.00")
+            proposed = competitor - undercut
             change = proposed - current
             action = "INCREASE" if change > 0 else "DECREASE" if change < 0 else "NO CHANGE"
             proposal = dict(prepared_at=now.isoformat(timespec="seconds"), offer_checked_at=offer["checked_at"],
                 model=target["product_title"], storage=target["storage"], color=target["color"],
                 condition=target["condition"], product_id=variant["product"]["id"], variant_id=identity,
                 current_shopify_price_cad=f"{current:.2f}", competitor_price_cad=f"{competitor:.2f}",
-                discount_cad="3.00", proposed_price_cad=f"{proposed:.2f}", change_cad=f"{change:.2f}",
+                discount_cad=f"{undercut:.2f}", proposed_price_cad=f"{proposed:.2f}", change_cad=f"{change:.2f}",
                 action=action, seller=offer["seller"], source_url=offer["source_url"],
                 status="PROPOSAL ONLY - NOT APPLIED", pricing_basis=basis,
                 source_color=offer["color"], source_variant_id=offer["shopify_variant_id"])
