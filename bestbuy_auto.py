@@ -57,7 +57,9 @@ def embedded_specs_text(html, url, title):
     from bestbuy_support import web_code
 
     states = []
-    for script in re.findall(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.I):
+    soup = BeautifulSoup(html, "lxml")
+    for node in soup.find_all("script"):
+        script = node.string or node.get_text()
         match = re.match(r"\s*window\.__INITIAL_STATE__\s*=\s*", script)
         if match:
             try:
@@ -130,7 +132,19 @@ def build_snapshot_from_html(html, url):
     ship_el = offer_details.select_one('[data-testid="shipping-container"]')
     avail_text = ship_el.get_text(" ", strip=True) if ship_el else offer_details.get_text(" ", strip=True)
 
-    cart_btn = offer_details.select_one('button[data-automation="add-to-cart-button"]')
+    if offer_details.select_one('[data-automation="out-of-stock-availability-container"]'):
+        raise ValueError("Primary Best Buy offer is out of stock.")
+
+    cart_buttons = [
+        button for button in offer_details.select(
+            'button[data-automation="add-to-cart-button"]'
+        )
+        if button.find_parent(attrs={"data-testid": "NextOfferCard"}) is None
+        and button.find_parent(attrs={"role": "dialog"}) is None
+        and not button.has_attr("disabled")
+        and button.get("aria-disabled") != "true"
+    ]
+    cart_btn = cart_buttons[0] if len(cart_buttons) == 1 else None
     cart_enabled = bool(
         cart_btn
         and not cart_btn.has_attr("disabled")
