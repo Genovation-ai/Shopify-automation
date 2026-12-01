@@ -563,10 +563,11 @@ if not df_report_full.empty and "status" in df_report_full.columns:
     preview_cnt = status_counts.get("PREVIEW", 0) + status_counts.get("NOT_APPLIED", 0)
     priced_cnt = applied_cnt + correct_cnt
     hold_cnt = status_counts.get("HOLD", 0) + status_counts.get("HOLD_APPROVAL", 0)
-    unmatched_cnt = status_counts.get("NO_CANDIDATE", 0) + status_counts.get("NOT_PROCESSED", 0) + status_counts.get("ERROR", 0)
+    not_checked_cnt = status_counts.get("NOT_PROCESSED", 0)
+    unmatched_cnt = status_counts.get("NO_CANDIDATE", 0) + status_counts.get("ERROR", 0)
     attention_cnt = hold_cnt + unmatched_cnt
 else:
-    total_variants = priced_cnt = applied_cnt = correct_cnt = preview_cnt = hold_cnt = unmatched_cnt = attention_cnt = 0
+    total_variants = priced_cnt = applied_cnt = correct_cnt = preview_cnt = hold_cnt = unmatched_cnt = attention_cnt = not_checked_cnt = 0
 
 # Sidebar: Schedule Telemetry & View Mode
 with st.sidebar:
@@ -635,6 +636,11 @@ st.markdown(
     f"({applied_cnt:,} updated, {correct_cnt:,} already aligned) · "
     f"**{attention_cnt:,} need attention** ({hold_cnt:,} holds, {unmatched_cnt:,} unmatched)"
     + (f" · **{preview_cnt:,} pending review**" if preview_cnt > 0 else "")
+)
+
+st.caption(
+    f"Latest run report: {total_variants - not_checked_cnt:,} variants with results · "
+    f"{not_checked_cnt:,} not checked."
 )
 
 # Prominent Workflow Controls
@@ -743,6 +749,8 @@ with tab_overview:
                 return "2. Pending Review"
             if s in ("HOLD", "HOLD_APPROVAL"):
                 return "3. Hold"
+            if s == "NOT_PROCESSED":
+                return "5. Not checked"
             return "4. Unmatched"
         df_chart["Category"] = df_chart["status"].map(categorize_status)
         chart_piv = df_chart.groupby(["model", "Category"]).size().unstack(fill_value=0)
@@ -896,7 +904,7 @@ with tab_review:
         st.caption(f"Mutually exclusive breakdown: **{hold_cnt:,} Holds** (missing anchor grade) and **{unmatched_cnt:,} Unmatched** (no Amazon/BestBuy listing found).")
         if not df_report_full.empty:
             issue_cols = ["model", "storage", "color", "condition", "status", "reason"] + (["variant_id"] if is_admin else [])
-            df_issues = df_report_full[~df_report_full["status"].isin(["APPLIED_AND_VERIFIED", "ALREADY_CORRECT", "PREVIEW"])][issue_cols]
+            df_issues = df_report_full[~df_report_full["status"].isin(["APPLIED_AND_VERIFIED", "ALREADY_CORRECT", "PREVIEW", "NOT_APPLIED", "NOT_PROCESSED"])][issue_cols]
             st.dataframe(df_issues, width="stretch", hide_index=True, height=320)
 
     with col_act2:

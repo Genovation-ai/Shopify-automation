@@ -38,55 +38,26 @@ def refresh_catalogue():
 
 
 def load_master_report_map(all_targets):
-    """Build a complete variant_id -> report row map across all 1,484 catalogue variants."""
+    """Initialize current-run results without importing historical statuses."""
     master = {}
-    for t in all_targets:
-        vid = t["variant_id"]
-        cur_price = t.get("current_price", "")
+
+    for target in all_targets:
+        vid = target["variant_id"]
         master[vid] = dict(
-            model=t["product_title"],
-            storage=t["storage"],
-            color=t["color"],
-            condition=t["condition"],
+            model=target["product_title"],
+            storage=target["storage"],
+            color=target["color"],
+            condition=target["condition"],
             variant_id=vid,
-            status="ALREADY_CORRECT" if (cur_price and float(cur_price) > 0) else "NOT_PROCESSED",
-            reason="Synced from Shopify catalogue",
+            status="NOT_PROCESSED",
+            reason="Not evaluated in this run.",
             candidate_count=0,
             verified_count=0,
-            proposed_price_cad=f"{Decimal(cur_price):.2f}" if (cur_price and float(cur_price) > 0) else "",
-            pricing_basis="SHOPIFY_SYNC",
-            source_color=t["color"],
-            source_variant_id=vid,
+            proposed_price_cad="",
+            pricing_basis="",
+            source_color="",
+            source_variant_id="",
         )
-
-    # Overlay historical audit log entries
-    audit_path = folder / "price_update_log.jsonl"
-    if audit_path.exists():
-        for line in audit_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.strip():
-                continue
-            try:
-                rec = json.loads(line)
-                vid = rec.get("variant_id")
-                if vid in master and rec.get("status") in ("APPLIED_AND_VERIFIED", "ALREADY_CORRECT"):
-                    master[vid]["status"] = rec["status"]
-                    master[vid]["proposed_price_cad"] = str(rec.get("new_price_cad") or rec.get("proposed_price_cad") or master[vid]["proposed_price_cad"])
-                    master[vid]["pricing_basis"] = rec.get("pricing_basis") or master[vid]["pricing_basis"]
-                    master[vid]["reason"] = rec.get("seller") or rec.get("reason") or ""
-            except Exception:
-                pass
-
-    # Overlay existing report CSV files
-    for csv_name in ("catalogue_report_pre15pm.csv", "catalogue_report.csv"):
-        p = folder / csv_name
-        if p.exists():
-            try:
-                for r in read_rows(p):
-                    vid = r.get("variant_id")
-                    if vid in master and r.get("status") not in ("", "NOT_PROCESSED"):
-                        master[vid] = {k: r.get(k, "") for k in REPORT_FIELDS}
-            except Exception:
-                pass
 
     return master
 
@@ -465,6 +436,13 @@ def _main_unlocked():
 
     if not targets:
         raise SystemExit("HOLD: No eligible targets found in competitor_searches.csv.")
+
+    # Publish an honest initial report before processing selected groups.
+    write_rows(
+        folder / "catalogue_report.csv",
+        list(master_report.values()),
+        REPORT_FIELDS,
+    )
 
     if args.approve_all:
         approve_targets(folder, targets)
