@@ -52,10 +52,57 @@ def search_bestbuy_urls(target):
     return urls
 
 
+def embedded_specs_text(html, url, title):
+    import json
+    from bestbuy_support import web_code
+
+    states = []
+    for script in re.findall(r"<script\b[^>]*>([\s\S]*?)</script\s*>", html, re.I):
+        match = re.match(r"\s*window\.__INITIAL_STATE__\s*=\s*", script)
+        if match:
+            try:
+                state, _ = json.JSONDecoder().raw_decode(script[match.end():])
+            except ValueError:
+                raise ValueError("Best Buy embedded product data is invalid.") from None
+            states.append(state)
+
+    if not states:
+        return ""
+    if len(states) != 1:
+        raise ValueError("Multiple Best Buy product states found.")
+
+    try:
+        product = states[0]["product"]["product"]
+        if str(product["sku"]) != web_code(url):
+            raise ValueError("Embedded specifications belong to a different SKU.")
+        if " ".join(product["name"].split()).casefold() != " ".join(title.split()).casefold():
+            raise ValueError("Embedded product title conflicts with the primary title.")
+
+        specs = product["specs"]
+        if not isinstance(specs, dict):
+            raise ValueError("Invalid embedded specifications.")
+
+        lines = []
+        for rows in specs.values():
+            if not isinstance(rows, list):
+                raise ValueError("Invalid embedded specification group.")
+            for row in rows:
+                name, value = row["name"], row["value"]
+                if not isinstance(name, str) or not isinstance(value, str):
+                    raise ValueError("Invalid embedded specification value.")
+                lines.extend([" ".join(name.split()), " ".join(value.split())])
+        return "\n".join(lines)
+
+    except (KeyError, TypeError, AttributeError):
+        raise ValueError("Best Buy primary product specifications are incomplete.") from None
+
+
 def build_snapshot_from_html(html, url):
     soup = BeautifulSoup(html, "lxml")
-    summary = soup.select_one('[data-automation="layout-product-summary"]') or soup
-    offer_details = soup.select_one('[data-automation="layout-product-offer-details"]') or soup
+    summary = soup.select_one('[data-automation="layout-product-summary"]')
+    offer_details = soup.select_one('[data-automation="layout-product-offer-details"]')
+    if summary is None or offer_details is None:
+        raise ValueError("Primary Best Buy product sections are missing.")
 
     h1 = summary.select_one("h1")
     if not h1:
@@ -72,7 +119,13 @@ def build_snapshot_from_html(html, url):
         seller_text = m.group(1) if m else ""
 
     price_el = offer_details.select_one('[class*="pricingContainer_"]')
-    offer_text = price_el.get_text("\n", strip=True) if price_el else offer_details.get_text("\n", strip=True)
+    offer_text = price_el.get_text("\n", strip=True) if price_el else ""
+    embedded_primary_offer = None
+    if not offer_text.strip():
+        from bestbuy_primary_offer import extract_embedded_primary_offer
+        embedded_primary_offer = extract_embedded_primary_offer(
+            html, url, title, seller_text
+        )
 
     ship_el = offer_details.select_one('[data-testid="shipping-container"]')
     avail_text = ship_el.get_text(" ", strip=True) if ship_el else offer_details.get_text(" ", strip=True)
@@ -88,7 +141,10 @@ def build_snapshot_from_html(html, url):
     evidence_text = overview_el.get_text("\n", strip=True) if overview_el else ""
 
     specs_btn = soup.select_one('[data-automation="specifications-expandable-button"]')
-    specs_text = specs_btn.parent.get_text("\n", strip=True) if specs_btn and specs_btn.parent else soup.get_text("\n", strip=True)
+    specs_text = specs_btn.parent.get_text("\n", strip=True) if specs_btn and specs_btn.parent else ""
+    embedded_specs = embedded_specs_text(html, url, title)
+    if embedded_specs:
+        specs_text = specs_text + "\n" + embedded_specs
 
     return {
         "url": url,
@@ -96,6 +152,7 @@ def build_snapshot_from_html(html, url):
         "sku_text": sku_text,
         "seller_text": seller_text,
         "offer_text": offer_text,
+        "embedded_primary_offer": embedded_primary_offer,
         "availability_text": avail_text,
         "cart_enabled": cart_enabled,
         "evidence_text": evidence_text,

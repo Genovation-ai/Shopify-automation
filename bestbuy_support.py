@@ -172,4 +172,20 @@ def verify_snapshot(snapshot, target, source_url):
     if re.search(r"out of stock|sold out|currently unavailable|not available for delivery",
                  snapshot["availability_text"], re.IGNORECASE):
         raise ValueError("Primary product availability is negative or conflicting.")
-    return price_from_offer(snapshot["offer_text"]), seller_from_header(snapshot["seller_text"])
+    seller = seller_from_header(snapshot["seller_text"])
+    embedded = snapshot.get("embedded_primary_offer")
+    if embedded is None:
+        price = price_from_offer(snapshot["offer_text"])
+    else:
+        if snapshot["offer_text"].strip():
+            raise ValueError("Conflicting visible and embedded offer paths.")
+        if (embedded.get("sku") != code
+                or canonical_url(embedded.get("source_url", "")) != canonical_url(source_url)
+                or embedded.get("currency") != "CAD"
+                or normalize(embedded.get("seller", "")) != normalize(seller)
+                or embedded.get("evidence_source") != "matched_primary_state_and_structured_offer"):
+            raise ValueError("Embedded primary offer confirmation is invalid.")
+        price = Decimal(str(embedded.get("price_cad", "NaN")))
+        if not price.is_finite() or price <= 0:
+            raise ValueError("Embedded primary price is invalid.")
+    return price, seller
