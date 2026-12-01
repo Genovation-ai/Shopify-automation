@@ -88,20 +88,33 @@ def search_candidates(target):
 
 def confirm_iphone14_sim(title, evidence):
     texts = [normalize(title)] + [normalize(t) for t in evidence]
+
     if any(
         re.search(
             r"\be[ -]?sim\s*(?:[- ]only|only)\b|\bonly\s+e[ -]?sim\b|"
             r"no physical sim|without (?:a )?physical sim",
-            t,
+            text,
         )
-        for t in texts
+        for text in texts
     ):
-        pass
-    for t in texts:
-        if re.search(r"\bnano[ -]?sim\b", t) and re.search(r"\be[ -]?sim\b", t):
-            if not re.search(r"\b(?:not|no|without|unsupported)\b|and/or|\bor\b", t):
-                return
-    return
+        raise ValueError(
+            "SIM mismatch: listing indicates eSIM-only."
+        )
+
+    for text in texts:
+        if (
+            re.search(r"\bnano[ -]?sim\b", text)
+            and re.search(r"\be[ -]?sim\b", text)
+            and not re.search(
+                r"\b(?:not|no|without|unsupported)\b|and/or|\bor\b",
+                text,
+            )
+        ):
+            return
+
+    raise ValueError(
+        "SIM compatibility unclear: nano-SIM plus eSIM was not confirmed."
+    )
 
 
 def parse_and_verify_product(html, url, target):
@@ -217,7 +230,9 @@ def parse_and_verify_product(html, url, target):
         raise ValueError("Stock availability not confirmed.")
 
     seller_match = re.search(r"(?im)^\s*(?:Sold by|Shipper / Seller)\s*[:\n]\s*([^\n]+)", offer_block)
-    seller = seller_match.group(1).strip() if seller_match else "Amazon Renewed Seller"
+    seller = seller_match.group(1).strip() if seller_match else ""
+    if not seller:
+        raise ValueError("Seller identity was not confirmed.")
 
     return title, price, seller
 
