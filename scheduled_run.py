@@ -427,6 +427,8 @@ def _main_unlocked():
     parser.add_argument("--approve-all", action="store_true", help="Approve only the selected, unpinned catalogue targets before running.")
     parser.add_argument("--models", nargs="+", help="Optional filter for specific iPhone models.")
     parser.add_argument("--skip-catalog-refresh", action="store_true", help="Reuse existing competitor_searches.csv.")
+    parser.add_argument("--storage", nargs="+", help="Filter storage sizes, e.g. 64GB.")
+    parser.add_argument("--colors", nargs="+", help="Filter colours, e.g. Black.")
     args = parser.parse_args()
 
     if not args.skip_catalog_refresh:
@@ -444,6 +446,22 @@ def _main_unlocked():
     if args.models:
         wanted = set(args.models)
         targets = [t for t in targets if t["product_title"] in wanted]
+
+    if args.storage:
+        wanted_storage = {
+            "".join(value.split()).casefold() for value in args.storage
+        }
+        targets = [
+            t for t in targets
+            if "".join(t["storage"].split()).casefold() in wanted_storage
+        ]
+
+    if args.colors:
+        wanted_colors = {value.strip().casefold() for value in args.colors}
+        targets = [
+            t for t in targets
+            if t["color"].strip().casefold() in wanted_colors
+        ]
 
     if not targets:
         raise SystemExit("HOLD: No eligible targets found in competitor_searches.csv.")
