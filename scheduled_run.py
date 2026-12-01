@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from runtime_paths import CODE_DIR, get_data_dir
 
 from agent_support import (
     REPORT_FIELDS,
@@ -18,7 +19,7 @@ from amazon_auto import OFFER_FIELDS, process_targets as run_amazon
 from bestbuy_auto import process_targets as run_bestbuy
 from batch_proposals import FIELDS as PROPOSAL_FIELDS, read_variant, validate_identity
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 def get_step_factor() -> Decimal:
     from pricing_rules import load_step_factor
     return load_step_factor(folder / "pricing_config.json")
@@ -32,7 +33,7 @@ def q2(val: Decimal) -> Decimal:
 
 def refresh_catalogue():
     for script in ("shopify_catalog.py", "catalog_check.py", "prepare_searches.py"):
-        res = subprocess.run([sys.executable, "-u", str(folder / script)], cwd=folder)
+        res = subprocess.run([sys.executable, "-u", str(CODE_DIR / script)], cwd=folder)
         if res.returncode != 0:
             raise RuntimeError(f"{script} failed with exit code {res.returncode}")
 
@@ -467,7 +468,7 @@ def _main_unlocked():
             vg_proposals, vg_report = build_very_good_proposals(group_targets, grade_prices)
             write_rows(folder / "batch_price_proposals.csv", vg_proposals, PROPOSAL_FIELDS)
             if vg_proposals:
-                cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
+                cmd = [sys.executable, "-u", str(CODE_DIR / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
                 subprocess.run(cmd, cwd=folder, check=True)
@@ -496,14 +497,14 @@ def _main_unlocked():
         write_rows(folder / "verified_offers.csv", offers, OFFER_FIELDS)
 
         if any(o["status"] == "VERIFIED" for o in offers):
-            prop_res = subprocess.run([sys.executable, "-u", str(folder / "batch_proposals.py")], cwd=folder, check=True)
+            prop_res = subprocess.run([sys.executable, "-u", str(CODE_DIR / "batch_proposals.py")], cwd=folder, check=True)
             if prop_res.returncode == 0:
                 proposals = read_rows(folder / "batch_price_proposals.csv")
                 was_capped = cap_proposals_below_upper_grades(proposals, condition, grade_prices)
                 if was_capped:
                     clean_proposals = [{k: p[k] for k in PROPOSAL_FIELDS} for p in proposals]
                     write_rows(folder / "batch_price_proposals.csv", clean_proposals, PROPOSAL_FIELDS)
-                cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
+                cmd = [sys.executable, "-u", str(CODE_DIR / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
                 subprocess.run(cmd, cwd=folder, check=True)
@@ -518,7 +519,7 @@ def _main_unlocked():
             if fb_proposals:
                 clean_proposals = [{k: p[k] for k in PROPOSAL_FIELDS} for p in fb_proposals]
                 write_rows(folder / "batch_price_proposals.csv", clean_proposals, PROPOSAL_FIELDS)
-                cmd = [sys.executable, "-u", str(folder / "batch_update.py"), "--use-existing-proposals"]
+                cmd = [sys.executable, "-u", str(CODE_DIR / "batch_update.py"), "--use-existing-proposals"]
                 if args.apply:
                     cmd.append("--apply")
                 subprocess.run(cmd, cwd=folder, check=True)

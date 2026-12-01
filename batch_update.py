@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from runtime_paths import get_data_dir
 from pricing_rules import load_undercut
 
 import requests
@@ -13,7 +14,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--apply", action="store_true")
 parser.add_argument("--use-existing-proposals", action="store_true")
 args = parser.parse_args()
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 results = {}
 
 

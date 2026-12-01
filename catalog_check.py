@@ -4,8 +4,9 @@ import re
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from runtime_paths import get_data_dir
 
-path = Path(__file__).with_name("iphone_catalog.csv")
+path = get_data_dir() / "iphone_catalog.csv"
 
 try:
     with path.open(newline="", encoding="utf-8-sig") as file:

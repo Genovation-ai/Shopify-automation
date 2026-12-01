@@ -1,10 +1,11 @@
-﻿import csv
+import csv
 import re
 from pathlib import Path
+from runtime_paths import get_data_dir
 
 import catalog_check as checked
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 
 rejected_lines = {
     line_number

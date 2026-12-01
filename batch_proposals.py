@@ -4,13 +4,14 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from runtime_paths import get_data_dir
 from pricing_rules import load_undercut
 import requests
 import shopify_check as shopify
 from agent_support import (SOURCE_CONDITIONS, choose_offer, fresh, offer_key,
                            read_rows, target_key, write_rows)
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 now = datetime.now().astimezone()
 query = """
 query CheckVariant($id: ID!) {

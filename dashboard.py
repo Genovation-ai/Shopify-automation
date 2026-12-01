@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from runtime_paths import get_data_dir
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import pandas as pd
@@ -64,15 +65,16 @@ def require_dashboard_login():
 require_dashboard_login()
 
 BASE_DIR = Path(__file__).resolve().parent
-LOGS_DIR = BASE_DIR / "logs"
-REPORT_CSV = BASE_DIR / "catalogue_report.csv"
-SEARCHES_CSV = BASE_DIR / "competitor_searches.csv"
-PROPOSALS_CSV = BASE_DIR / "batch_price_proposals.csv"
-AUDIT_JSONL = BASE_DIR / "price_update_log.jsonl"
-MAPPINGS_JSON = BASE_DIR / "verified_mappings.json"
-TARGETS_JSON = BASE_DIR / "approved_targets.json"
-CONFIG_JSON = BASE_DIR / "pricing_config.json"
-PINS_JSON = BASE_DIR / "pinned_variants.json"
+DATA_DIR = get_data_dir()
+LOGS_DIR = DATA_DIR / "logs"
+REPORT_CSV = DATA_DIR / "catalogue_report.csv"
+SEARCHES_CSV = DATA_DIR / "competitor_searches.csv"
+PROPOSALS_CSV = DATA_DIR / "batch_price_proposals.csv"
+AUDIT_JSONL = DATA_DIR / "price_update_log.jsonl"
+MAPPINGS_JSON = DATA_DIR / "verified_mappings.json"
+TARGETS_JSON = DATA_DIR / "approved_targets.json"
+CONFIG_JSON = DATA_DIR / "pricing_config.json"
+PINS_JSON = DATA_DIR / "pinned_variants.json"
 TASK_NAME = "Tech Genius Shopify Repricer"
 
 st.markdown("""
@@ -363,7 +365,7 @@ def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_labe
     from run_lock import RunAlreadyActive, exclusive_run
 
     try:
-        with exclusive_run(BASE_DIR / ".repricer.lock"):
+        with exclusive_run(DATA_DIR / ".repricer.lock"):
             return _push_manual_shopify_price_unlocked(
                 variant_id, new_price_cad, reason_label
             )

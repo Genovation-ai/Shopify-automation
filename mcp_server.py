@@ -5,17 +5,19 @@ import sys
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from runtime_paths import get_data_dir
 import pandas as pd
 import requests
 from mcp.server.fastmcp import FastMCP
 
 BASE_DIR = Path(__file__).resolve().parent
-REPORT_CSV = BASE_DIR / "catalogue_report.csv"
-SEARCHES_CSV = BASE_DIR / "competitor_searches.csv"
-AUDIT_JSONL = BASE_DIR / "price_update_log.jsonl"
-CONFIG_JSON = BASE_DIR / "pricing_config.json"
-PINS_JSON = BASE_DIR / "pinned_variants.json"
-LOGS_DIR = BASE_DIR / "logs"
+DATA_DIR = get_data_dir()
+REPORT_CSV = DATA_DIR / "catalogue_report.csv"
+SEARCHES_CSV = DATA_DIR / "competitor_searches.csv"
+AUDIT_JSONL = DATA_DIR / "price_update_log.jsonl"
+CONFIG_JSON = DATA_DIR / "pricing_config.json"
+PINS_JSON = DATA_DIR / "pinned_variants.json"
+LOGS_DIR = DATA_DIR / "logs"
 
 mcp = FastMCP("Tech Genius Shopify Repricer")
 

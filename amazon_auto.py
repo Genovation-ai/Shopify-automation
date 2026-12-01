@@ -4,13 +4,14 @@ import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from runtime_paths import get_data_dir
 from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
 from agent_support import model_matches, read_rows, search_model_name, write_rows
 from fetcher import fetch_html, invalidate_mapping, load_url_cache, record_verified_mapping
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 
 OFFER_FIELDS = [
     "checked_at", "shopify_variant_id", "model", "storage", "color",

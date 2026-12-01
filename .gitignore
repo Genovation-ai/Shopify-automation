@@ -27,3 +27,7 @@ bestbuy_*.json
 bestbuy_bookmarks.html
 catalogue_checkpoint.json
 project_bundle.txt
+
+# Local runtime files
+/.repricer.lock
+.DS_Store

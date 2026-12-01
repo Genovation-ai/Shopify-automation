@@ -3,6 +3,7 @@ import csv
 import re
 from datetime import datetime
 from pathlib import Path
+from runtime_paths import get_data_dir
 from agent_support import model_matches, search_model_name, write_rows
 
 from playwright.sync_api import (
@@ -10,7 +11,7 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 FIELDS = ["checked_at", "shopify_variant_id", "target_model", "target_storage",
           "target_color", "target_condition", "search_query", "candidate_title",
           "asin", "candidate_url", "status"]

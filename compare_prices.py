@@ -2,10 +2,11 @@ import csv
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from runtime_paths import get_data_dir
 
 from listing_matcher import extract_title_details
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 
 try:
     path = folder / "amazon_checks.csv"

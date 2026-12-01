@@ -7,6 +7,7 @@ import random
 import time
 from datetime import datetime
 from pathlib import Path
+from runtime_paths import get_data_dir
 
 import requests
 from dotenv import load_dotenv
@@ -18,7 +19,7 @@ SCRAPER_PROVIDER = os.getenv("SCRAPER_PROVIDER", "brightdata").strip().lower()
 SCRAPER_API_KEY = os.getenv("SCRAPER_API_KEY", "").strip()
 SCRAPER_ZONE = os.getenv("SCRAPER_ZONE", "web_unlocker1").strip()
 
-CACHE_PATH = folder / "verified_mappings.json"
+CACHE_PATH = get_data_dir() / "verified_mappings.json"
 
 
 def load_url_cache():

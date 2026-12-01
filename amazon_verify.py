@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from runtime_paths import get_data_dir
 from agent_support import model_matches, write_rows
 
 from playwright.sync_api import (
@@ -11,7 +12,7 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-folder = Path(__file__).resolve().parent
+folder = get_data_dir()
 parser = argparse.ArgumentParser(description="Verify current Amazon candidates; no Shopify writes.")
 parser.add_argument("--auto-close", action="store_true", help="Close after saving; Amazon prompts remain manual.")
 parser.add_argument("--debug", action="store_true", help="Print captured offer text and detailed checks.")

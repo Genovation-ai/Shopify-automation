@@ -3,6 +3,7 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
+from runtime_paths import get_data_dir
 
 import requests
 import shopify_check as shopify
@@ -125,7 +126,7 @@ try:
     if not rows:
         raise ValueError("No products with iPhone in their title were found.")
 
-    file_path = Path(__file__).with_name("iphone_catalog.csv")
+    file_path = get_data_dir() / "iphone_catalog.csv"
     temporary_path = file_path.with_suffix(".tmp")
 
     with temporary_path.open("w", newline="", encoding="utf-8-sig") as file:
