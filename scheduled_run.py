@@ -99,9 +99,9 @@ def build_fallback_grade_proposals(group_targets, condition, grade_prices):
 
     for t in group_targets:
         key = (t["product_title"], t["storage"], t["color"])
-        exc_info = grade_prices.get((key[0], key[1], key[2], "Excellent"))
-        vg_info = grade_prices.get((key[0], key[1], key[2], "Very Good"))
-        good_info = grade_prices.get((key[0], key[1], key[2], "Good"))
+        exc_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Excellent"))
+        vg_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Very Good"))
+        good_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Good"))
 
         est_price = None
         basis_note = ""
@@ -141,7 +141,7 @@ def build_fallback_grade_proposals(group_targets, condition, grade_prices):
 
         proposals.append(dict(
             prepared_at=now,
-            offer_checked_at=now,
+            offer_checked_at=oldest_grade_check(ref_info),
             model=t["product_title"],
             storage=t["storage"],
             color=t["color"],
@@ -185,9 +185,9 @@ def cap_proposals_below_upper_grades(proposals, condition, grade_prices):
         key = (p["model"], p["storage"], p["color"])
         proposed = Decimal(p["proposed_price_cad"])
         current = Decimal(p["current_shopify_price_cad"])
-        exc_info = grade_prices.get((key[0], key[1], key[2], "Excellent"))
-        vg_info = grade_prices.get((key[0], key[1], key[2], "Very Good"))
-        good_info = grade_prices.get((key[0], key[1], key[2], "Good"))
+        exc_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Excellent"))
+        vg_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Very Good"))
+        good_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Good"))
 
         cap_price = None
         cap_note = ""
@@ -220,6 +220,14 @@ def cap_proposals_below_upper_grades(proposals, condition, grade_prices):
                     cap_note = f"Capped below Excellent (${exc_price:.2f})"
 
         if cap_price is not None and cap_price != proposed:
+            cap_anchor = (
+                exc_info if condition == "Good"
+                else (good_info or vg_info or exc_info)
+            )
+            source_checked_at = oldest_grade_check(
+                cap_anchor,
+                checked_at=p.get("offer_checked_at", ""),
+            )
             change = cap_price - current
             action = "INCREASE" if change > 0 else "DECREASE" if change < 0 else "NO CHANGE"
             print(
@@ -227,6 +235,7 @@ def cap_proposals_below_upper_grades(proposals, condition, grade_prices):
                 f"Competitor proposal ${proposed:.2f} -> capped at ${cap_price:.2f} CAD ({cap_note})",
                 flush=True,
             )
+            p["offer_checked_at"] = source_checked_at
             p["proposed_price_cad"] = f"{cap_price:.2f}"
             p["competitor_price_cad"] = f"{cap_price:.2f}"
             p["discount_cad"] = "0.00"
@@ -250,8 +259,8 @@ def build_very_good_proposals(vg_targets, grade_prices):
 
     for t in vg_targets:
         key = (t["product_title"], t["storage"], t["color"])
-        good_info = grade_prices.get((key[0], key[1], key[2], "Good"))
-        exc_info = grade_prices.get((key[0], key[1], key[2], "Excellent"))
+        good_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Good"))
+        exc_info = get_fresh_grade_anchor(grade_prices, (key[0], key[1], key[2], "Excellent"))
 
         if not good_info and not exc_info:
             reason = f"HOLD: Missing fresh Good & Excellent price for exact colour {t['color']}."
@@ -303,7 +312,7 @@ def build_very_good_proposals(vg_targets, grade_prices):
 
         proposals.append(dict(
             prepared_at=now,
-            offer_checked_at=now,
+            offer_checked_at=oldest_grade_check(exc_info, good_info),
             model=t["product_title"],
             storage=t["storage"],
             color=t["color"],
@@ -337,6 +346,79 @@ def build_very_good_proposals(vg_targets, grade_prices):
         ))
 
     return proposals, report
+
+
+
+
+def get_fresh_grade_anchor(grade_prices, key):
+    from agent_support import fresh
+
+    anchor = grade_prices.get(key)
+    if not anchor:
+        return None
+
+    try:
+        fresh(anchor["offer_checked_at"])
+        price = Decimal(str(anchor["price"]))
+        if not price.is_finite() or price <= 0:
+            return None
+    except (ValueError, TypeError, KeyError, ArithmeticError):
+        return None
+
+    return anchor
+
+
+def oldest_grade_check(*anchors, checked_at=None):
+    from agent_support import fresh
+
+    timestamps = [
+        anchor["offer_checked_at"]
+        for anchor in anchors if anchor is not None
+    ]
+    if checked_at is not None:
+        timestamps.append(checked_at)
+
+    if not timestamps:
+        raise ValueError("HOLD: Missing source verification timestamp.")
+
+    for timestamp in timestamps:
+        fresh(timestamp)
+
+    return min(timestamps, key=datetime.fromisoformat)
+
+
+def record_grade_anchors(proposals, report, grade_prices, apply_changes):
+    from agent_support import fresh
+
+    accepted = (
+        {"APPLIED_AND_VERIFIED", "ALREADY_CORRECT"}
+        if apply_changes else {"PREVIEW", "ALREADY_CORRECT"}
+    )
+    statuses = {row["variant_id"]: row["status"] for row in report}
+
+    for proposal in proposals:
+        key = (
+            proposal["model"], proposal["storage"],
+            proposal["color"], proposal["condition"],
+        )
+        grade_prices.pop(key, None)
+
+        if statuses.get(proposal["variant_id"]) not in accepted:
+            continue
+
+        checked_at = proposal.get("offer_checked_at", "")
+        try:
+            fresh(checked_at)
+        except (ValueError, TypeError):
+            continue
+
+        grade_prices[key] = {
+            "price": proposal["proposed_price_cad"],
+            "url": proposal["source_url"],
+            "variant_id": proposal["variant_id"],
+            "capped": proposal.get("capped") == "1",
+            "offer_checked_at": checked_at,
+        }
 
 
 def _main_unlocked():
@@ -399,13 +481,9 @@ def _main_unlocked():
                         r["status"] = updates[r["variant_id"]]["status"]
                         if updates[r["variant_id"]]["reason"]:
                             r["reason"] += f" | {updates[r['variant_id']]['reason']}"
-            for p in vg_proposals:
-                grade_prices[(p["model"], p["storage"], p["color"], "Very Good")] = {
-                    "price": p["proposed_price_cad"],
-                    "url": p["source_url"],
-                    "variant_id": p["variant_id"],
-                    "capped": False,
-                }
+            record_grade_anchors(
+                vg_proposals, vg_report, grade_prices, args.apply
+            )
             for r in vg_report:
                 master_report[r["variant_id"]] = r
             write_rows(folder / "catalogue_report.csv", list(master_report.values()), REPORT_FIELDS)
@@ -463,13 +541,9 @@ def _main_unlocked():
             proposals = []
             group_rep = report_rows(group_targets, [], offers, [], [], "HOLD")
 
-        for p in proposals:
-            grade_prices[(p["model"], p["storage"], p["color"], p["condition"])] = {
-                "price": p["proposed_price_cad"],
-                "url": p["source_url"],
-                "variant_id": p["variant_id"],
-                "capped": p.get("capped") == "1",
-            }
+        record_grade_anchors(
+            proposals, group_rep, grade_prices, args.apply
+        )
 
         for r in group_rep:
             master_report[r["variant_id"]] = r
