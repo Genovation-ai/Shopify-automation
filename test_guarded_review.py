@@ -99,7 +99,7 @@ def case(change=None,choice=None,client_change=None):
     counter+=1;dest=fixture_root/f'case{counter}';__import__('shutil').copytree(folder,dest)
     data=deepcopy(base)
     if change:change(data,dest)
-    guard.atomic_json(dest/guard.SNAPSHOT,data)
+    guard.save_snapshot(dest,data)
     fake=Client(client.live)
     if client_change:client_change(fake)
     return dest,data,deepcopy(selected if choice is None else choice),fake
@@ -181,7 +181,7 @@ fair_id='gid://shopify/ProductVariant/4'
 data['offers'][fair_id].update(status='NO_MATCH',price_cad='',source_url='',seller='',product_title='')
 proposal=data['proposals'][fair_id]
 proposal.update(source_url=data['proposals']['gid://shopify/ProductVariant/2']['source_url'],source_variant_id='gid://shopify/ProductVariant/2',capped='1')
-guard.atomic_json(dest/guard.SNAPSHOT,data)
+guard.save_snapshot(dest,data)
 guard.apply_review(dest,data['run_id'],choices,client=fake)
 assert len(fake.writes)==1
 print('PASS: eligible Fair fallback keeps its anchor provenance and grade cap.')
@@ -205,7 +205,7 @@ for old_id,old_p in list(data['proposals'].items()):
 write_rows(dest/'competitor_searches.csv',new_targets,list(new_targets[0]))
 guard.atomic_json(dest/'approved_targets.json',dict(schema_version=1,targets=new_approvals))
 write_rows(dest/'catalogue_report.csv',list(data['reports'].values()),REPORT_FIELDS)
-guard.atomic_json(dest/guard.SNAPSHOT,data)
+guard.save_snapshot(dest,data)
 original_update=fake.update_variants
 def second_fails(pid,proposals):
     if pid.endswith('/2'):
@@ -239,7 +239,7 @@ class UI:
     def data_editor(self,rows,**kwargs):
         assert 'Proposed' in kwargs['disabled'] and 'variant_id' in kwargs['disabled']
         return [dict(row,Select=True) for row in rows]
-    def checkbox(self,*a):return self.confirmed
+    def checkbox(self,*a,**kw):return self.confirmed
     def form_submit_button(self,*a):return True
     def rerun(self):self.rerun_called=True
 called=[];review_ui.apply_review=lambda folder,run_id,selections:called.append((run_id,selections)) or [dict(variant_id=s['variant_id'],status='APPLIED_AND_VERIFIED',reason='fake') for s in selections]

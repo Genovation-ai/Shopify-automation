@@ -47,11 +47,44 @@ def atomic_json(path, data):
             temporary.unlink(missing_ok=True)
 
 
-def read_snapshot(folder):
-    data = json.loads((Path(folder) / SNAPSHOT).read_text(encoding="utf-8"))
+def read_snapshot(folder, run_id=None):
+    path = Path(folder) / SNAPSHOT
+    if run_id is not None:
+        if not re.fullmatch(r"[a-f0-9]{32}", run_id):
+            raise ValueError("Invalid saved preview ID.")
+        archive = Path(folder) / "review_previews" / (run_id + ".json")
+        if archive.exists():
+            path = archive
+    data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
         raise ValueError("Unsupported preview snapshot. Run a new preview.")
     return data
+
+
+def save_snapshot(folder, data):
+    directory = Path(folder) / "review_previews"
+    directory.mkdir(parents=True, exist_ok=True)
+    atomic_json(directory / (data["run_id"] + ".json"), data)
+    try:
+        latest = read_snapshot(folder)
+    except FileNotFoundError:
+        latest = {}
+    if latest.get("run_id") in {None, data["run_id"]}:
+        atomic_json(Path(folder) / SNAPSHOT, data)
+
+
+def list_previews(folder, limit=500):
+    paths = sorted((Path(folder) / "review_previews").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    result = []
+    for path in paths[:limit]:
+        try:
+            data = read_snapshot(folder, path.stem)
+            proposals = list(data["proposals"].values())
+            label = " / ".join(proposals[0][key] for key in ("model", "storage", "color")) if proposals else "No accepted proposals"
+            result.append((data["run_id"], f"{data.get('finished_at', '')} · {label} · {data['state']}"))
+        except (ValueError, OSError, KeyError):
+            continue
+    return result
 
 
 def config_digest(folder):
@@ -64,7 +97,8 @@ def config_digest(folder):
 def begin_preview(folder):
     data = dict(schema_version=1, run_id=uuid4().hex, state="RUNNING",
                 started_at=datetime.now(timezone.utc).isoformat(),
-                config_digest=config_digest(folder), offers={}, proposals={}, reports={})
+                config_digest=config_digest(folder), offers={}, proposals={}, reports={},
+                automation_job_id=os.getenv("AUTOMATION_JOB_ID"))
     atomic_json(Path(folder) / SNAPSHOT, data)
     _ACTIVE[str(Path(folder).resolve())] = data
 
@@ -96,9 +130,9 @@ def finish_preview(folder, reports):
     data = _ACTIVE[str(Path(folder).resolve())]
     if data["config_digest"] != config_digest(folder):
         raise ValueError("Pricing settings changed during the run. Run a new preview.")
-    data.update(state="COMPLETE", reports=reports,
+    data.update(state="COMPLETE", reports={vid: row for vid, row in reports.items() if row["status"] != "NOT_PROCESSED"},
                 finished_at=datetime.now(timezone.utc).isoformat())
-    atomic_json(Path(folder) / SNAPSHOT, data)
+    save_snapshot(folder, data)
     _ACTIVE.pop(str(Path(folder).resolve()), None)
 
 
@@ -345,8 +379,9 @@ def append_audit(folder, run_id, proposal, status, reason=""):
 
 def apply_review(folder, run_id, selections, client=None, already_locked=False):
     folder = Path(folder)
-    with nullcontext() if already_locked else exclusive_run(folder / ".repricer.lock"):
-        data = read_snapshot(folder)
+    cycle_context = nullcontext() if already_locked else exclusive_run(folder / ".automation-run.lock")
+    with cycle_context, nullcontext() if already_locked else exclusive_run(folder / ".repricer.lock"):
+        data = read_snapshot(folder, run_id)
         if data["run_id"] != run_id:
             raise ValueError("A newer preview replaced this selection. Refresh Review.")
         selected, siblings = prepare_selection(data, folder, selections)
@@ -375,7 +410,7 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
             raise ValueError("Select at most 250 changed variants per Shopify product.")
         data["state"] = "APPLYING"
         data["results"] = {vid: dict(variant_id=vid, status="NOT_APPLIED", reason="Not attempted.") for vid in selected}
-        atomic_json(folder / SNAPSHOT, data)
+        save_snapshot(folder, data)
         failed = False
         for product_id, proposals in products.items():
             sent = False
@@ -400,7 +435,7 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
                 for proposal in proposals:
                     append_audit(folder, run_id, proposal, "UPDATE_UNCONFIRMED", "Update request is starting; do not retry blindly.")
                     data["results"][proposal["variant_id"]].update(status="UPDATE_UNCONFIRMED", reason="Update request is starting.")
-                atomic_json(folder / SNAPSHOT, data)
+                save_snapshot(folder, data)
                 update_report(folder, data["results"])
                 sent = True
                 returned = client.update_variants(product_id, proposals)
@@ -417,7 +452,7 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
                 for proposal in proposals:
                     append_audit(folder, run_id, proposal, "APPLIED_AND_VERIFIED")
                     data["results"][proposal["variant_id"]].update(status="APPLIED_AND_VERIFIED", reason="Reviewed preview applied; independently verified on Shopify.")
-                atomic_json(folder / SNAPSHOT, data)
+                save_snapshot(folder, data)
                 update_report(folder, data["results"])
             except Exception as error:
                 failed = True
@@ -426,9 +461,9 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
                     data["results"][proposal["variant_id"]].update(status=status, reason=str(error))
                     append_audit(folder, run_id, proposal, status, str(error))
                 data["state"] = "BLOCKED"
-                atomic_json(folder / SNAPSHOT, data)
+                save_snapshot(folder, data)
                 update_report(folder, data["results"])
                 break
         data["state"] = "BLOCKED" if failed else "APPLIED"
-        atomic_json(folder / SNAPSHOT, data)
+        save_snapshot(folder, data)
         return list(data["results"].values())

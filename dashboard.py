@@ -379,6 +379,10 @@ def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_labe
 
 
 def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: bool, selected_storage=None, selected_colors=None):
+    from automation_store import cycle_active
+    if cycle_active(DATA_DIR):
+        st.error("An automation cycle is running. Wait for it to finish or request a stop in Automation.")
+        st.stop()
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
     log_file = LOGS_DIR / f"run_{ts}.log"
@@ -441,7 +445,7 @@ def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: boo
 with st.sidebar:
     st.markdown("### Catalogue")
     st.caption("Load products from Shopify. This does not change prices.")
-    if st.button("Sync Shopify Catalogue", key="sync_shopify_catalogue", width="stretch"):
+    if st.button("Sync Shopify Catalogue", key="sync_shopify_catalogue", width="stretch", disabled=__import__("automation_store").cycle_active(DATA_DIR)):
         try:
             from catalogue_sync import sync_catalogue
             with st.spinner("Syncing Shopify products. Please keep this page open..."):
@@ -470,7 +474,6 @@ pinned_variants = load_json_file(PINS_JSON, {})
 mappings_data = load_json_file(MAPPINGS_JSON, {})
 latest_log = get_latest_log()
 log_info = parse_log_summary(latest_log)
-sched_info = get_schedule_details_cached(os.name, TASK_NAME, get_local_timezone_name())
 
 # Reconcile mutually exclusive variant categories from catalogue_report.csv
 if not df_report_full.empty and "status" in df_report_full.columns:
@@ -493,39 +496,8 @@ with st.sidebar:
     st.caption("Store-Owner Repricing & Grade Protection")
     st.divider()
 
-    st.markdown("### ⏲️ Automation Schedule")
-    if sched_info["state"] in ("Ready", "Running"):
-        st.success(f"● Active ({sched_info['state']})")
-    elif sched_info["state"] == "Disabled":
-        st.warning("● Paused (Disabled)")
-    else:
-        st.info(f"● Status: {sched_info['state']}")
-
-    st.markdown(
-        f"**Last scheduled run:** `{sched_info['last_run']}`  \n"
-        f"**Next scheduled run:** `{sched_info['next_run']}`  \n"
-        f"**Timezone:** `{sched_info['timezone']}`  \n"
-        f"**Failures / Health:** `{sched_info['failures']} ({sched_info['last_result']})`"
-    )
-
-    col_s1, col_s2 = st.columns(2)
-    with col_s1:
-        if sched_info["state"] == "Disabled":
-            if st.button("▶️ Resume", width="stretch", disabled=(os.name != "nt")):
-                ok_t, msg_t = toggle_scheduled_task(True)
-                st.toast(msg_t, icon="✅" if ok_t else "⚠️")
-                st.rerun()
-        else:
-            if st.button("⏸️ Pause", width="stretch", disabled=(os.name != "nt")):
-                ok_t, msg_t = toggle_scheduled_task(False)
-                st.toast(msg_t, icon="✅" if ok_t else "⚠️")
-                st.rerun()
-    with col_s2:
-        if st.button("🔄 Refresh", width="stretch"):
-            load_csv_cached.clear()
-            load_audit_log_cached.clear()
-            get_schedule_details_cached.clear()
-            st.rerun()
+    from automation_ui import render_status
+    render_status(st, DATA_DIR)
 
     st.divider()
     view_mode = st.radio(
@@ -647,20 +619,22 @@ st.divider()
 
 # Navigation Tabs: 5 Simple Tabs in Store-Owner View; 6 Tabs (+ Technical Diagnostics) in Admin View
 if is_admin:
-    tab_overview, tab_products, tab_review, tab_rules, tab_history, tab_admin = st.tabs([
+    tab_overview, tab_products, tab_review, tab_rules, tab_automation, tab_history, tab_admin = st.tabs([
         "Overview",
         "Products",
         "Review",
         "Rules",
+        "Automation",
         "History",
         "🛠️ Admin: URLs & Logs",
     ])
 else:
-    tab_overview, tab_products, tab_review, tab_rules, tab_history = st.tabs([
+    tab_overview, tab_products, tab_review, tab_rules, tab_automation, tab_history = st.tabs([
         "Overview",
         "Products",
         "Review",
         "Rules",
+        "Automation",
         "History",
     ])
 
@@ -826,6 +800,11 @@ with tab_rules:
             {"Condition Grade": "4. Fair (Capped)", "Formula Applied": f"-{new_step_pct:.1f}% below Good", "Resulting Shopify Price": f"${ex_fair:.2f} CAD"},
         ])
         st.table(preview_df)
+
+# Cloud automation controls
+with tab_automation:
+    from automation_ui import render_controls
+    render_controls(st, DATA_DIR, df_searches)
 
 # TAB 5: HISTORY
 with tab_history:

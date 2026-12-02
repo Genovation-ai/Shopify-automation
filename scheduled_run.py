@@ -598,7 +598,10 @@ def main():
     from run_lock import RunAlreadyActive, exclusive_run
 
     try:
-        with exclusive_run(folder / ".repricer.lock"):
+        import os
+        from contextlib import nullcontext
+        cycle_context = nullcontext() if os.getenv("AUTOMATION_CHILD") == "1" else exclusive_run(folder / ".automation-run.lock")
+        with cycle_context, exclusive_run(folder / ".repricer.lock"):
             _main_unlocked()
     except RunAlreadyActive as exc:
         print(f"HOLD: {exc}", flush=True)

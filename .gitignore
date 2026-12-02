@@ -31,3 +31,11 @@ project_bundle.txt
 # Local runtime files
 /.repricer.lock
 .DS_Store
+/.automation-run.lock
+/.scheduler.lock
+/.schedule-config.lock
+/automation_schedule.json
+/automation_heartbeat.json
+/automation_jobs/
+/review_previews/
+/review_preview.json

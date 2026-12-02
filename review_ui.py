@@ -1,7 +1,7 @@
 """Review interface for saved previews; price amounts cannot be edited here."""
 from decimal import Decimal
 
-from review_guard import apply_review, read_snapshot, set_pin
+from review_guard import apply_review, read_snapshot, set_pin, list_previews
 
 
 def render_review(st, folder):
@@ -17,8 +17,18 @@ def render_review(st, folder):
         else:
             st.warning(f"Verified {confirmed} of {len(results)} selected updates. Check each result before starting a new preview.")
         st.dataframe(results, hide_index=True, width="stretch")
+    from automation_store import cycle_active
+    if cycle_active(folder):
+        st.info("An automation cycle is running. Review and application are available after it finishes.")
+        return
     try:
         data = read_snapshot(folder)
+        previews = list_previews(folder)
+        if len(previews) > 1:
+            labels = dict(previews)
+            options = [data["run_id"]] + [run_id for run_id, _ in previews if run_id != data["run_id"]]
+            chosen = st.selectbox("Saved preview", options, format_func=lambda run_id: labels.get(run_id, "Latest preview"), key="saved_review_preview")
+            data = read_snapshot(folder, chosen)
     except FileNotFoundError:
         st.info("Run a new preview to create a complete review snapshot. Older report rows cannot be applied.")
         return
@@ -35,7 +45,8 @@ def render_review(st, folder):
     if not pending:
         st.info("No accepted price changes in this preview.")
         return
-    rows = [dict(Select=False, Model=p["model"], Storage=p["storage"], Colour=p["color"],
+    select_all = st.checkbox("Select all changes in this preview", key="review_all_" + data["run_id"])
+    rows = [dict(Select=select_all, Model=p["model"], Storage=p["storage"], Colour=p["color"],
                  Condition=p["condition"], Previous=p["current_shopify_price_cad"],
                  Proposed=p["proposed_price_cad"], Rule=p["pricing_basis"],
                  Reason=data["reports"][p["variant_id"]].get("reason", ""),
