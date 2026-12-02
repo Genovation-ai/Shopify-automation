@@ -1050,42 +1050,9 @@ with tab_history:
 # TAB 6: ADMIN-ONLY WORKSPACE (Rendered ONLY when Admin / Technical View is selected)
 if is_admin:
     with tab_admin:
-        st.subheader("🔗 Competitor URL Cache Manager (`verified_mappings.json`)")
-        st.caption("Inspect, edit, or add direct Amazon.ca and BestBuy.ca product URLs.")
-        if mappings_data:
-            rows = []
-            for key, val in mappings_data.items():
-                if isinstance(val, dict):
-                    rows.append({
-                        "Product Key": key,
-                        "Amazon URL": val.get("amazon_url") or val.get("amazon") or "",
-                        "Best Buy URL": val.get("bestbuy_url") or val.get("bestbuy") or "",
-                    })
-                else:
-                    rows.append({"Product Key": key, "Amazon URL": str(val), "Best Buy URL": ""})
-            df_map = pd.DataFrame(rows)
-            map_filter = st.text_input("Search Cached Mappings", placeholder="e.g. iPhone 14")
-            if map_filter:
-                mask = df_map.astype(str).apply(lambda x: x.str.contains(map_filter, case=False, na=False)).any(axis=1)
-                df_map = df_map[mask]
-            edited_df = st.data_editor(df_map, width="stretch", height=380, num_rows="dynamic")
-            if st.button("💾 Save URL Cache", type="primary"):
-                updated_mappings = dict(mappings_data)
-                for _, row in edited_df.iterrows():
-                    k = str(row.get("Product Key") or "").strip()
-                    if not k:
-                        continue
-                    amz_url = str(row.get("Amazon URL") or "").strip()
-                    bb_url = str(row.get("Best Buy URL") or "").strip()
-                    if k in updated_mappings and isinstance(updated_mappings[k], dict):
-                        updated_mappings[k]["amazon_url"] = amz_url
-                        updated_mappings[k]["bestbuy_url"] = bb_url
-                    elif bb_url:
-                        updated_mappings[k] = {"amazon_url": amz_url, "bestbuy_url": bb_url}
-                    else:
-                        updated_mappings[k] = amz_url
-                save_json_file(MAPPINGS_JSON, updated_mappings)
-                st.success("Saved updated URLs to verified_mappings.json!")
+        # LISTING_CANDIDATE_UI_V1
+        from listing_candidates import render_listing_candidates
+        render_listing_candidates(st, df_searches, DATA_DIR)
         st.divider()
         st.subheader("🖥️ Full Execution Log Tail (`logs/run_*.log`)")
         st.code(log_info["raw_tail"] or "No log output available.", language="text")
