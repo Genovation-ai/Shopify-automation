@@ -180,69 +180,71 @@ def process_targets(targets):
     records = []
     for target in targets:
         vid = target["variant_id"]
-        rec = {
-            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "shopify_variant_id": vid,
-            "model": target["product_title"],
-            "storage": target["storage"],
-            "color": target["color"],
-            "condition": target["condition"],
-            "store": "BestBuy.ca",
-            "product_title": "",
-            "price_cad": "",
-            "seller": "",
-            "source_url": "",
-            "status": "HOLD",
-            "reason": "",
-        }
+        rec = dict(
+            checked_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+            shopify_variant_id=vid, model=target["product_title"],
+            storage=target["storage"], color=target["color"],
+            condition=target["condition"], store="BestBuy.ca",
+            product_title="", price_cad="", seller="", source_url="",
+            status="HOLD", reason="",
+        )
+        issues = []
+        tried = set()
+        cached = cache.get(vid)
         try:
-            candidate_urls = []
-            cached = cache.get(vid)
-            if cached and cached.get("store") == "BestBuy.ca" and cached.get("url"):
-                candidate_urls.append(cached["url"])
-
-            verified = False
-            last_err = "No matching candidate found on BestBuy.ca."
+            cached_urls = [cached["url"]] if cached and cached.get("store") == "BestBuy.ca" and cached.get("url") else []
             for attempt_round in range(2):
-                if attempt_round == 1:
-                    if cached:
+                if attempt_round == 0:
+                    candidate_urls = cached_urls
+                else:
+                    if cached_urls:
                         invalidate_mapping(vid)
-                    candidate_urls = [
-                        u for u in search_bestbuy_urls(target) if u not in candidate_urls
-                    ]
+                    try:
+                        candidate_urls = search_bestbuy_urls(target)
+                    except Exception as exc:
+                        issues.append(("ERROR", f"Search failed: {str(exc).splitlines()[0]}"))
+                        break
                 for url in candidate_urls:
+                    if url in tried:
+                        continue
+                    tried.add(url)
+                    rec["source_url"] = url
                     try:
                         html = fetch_html(url)
+                    except Exception as exc:
+                        issues.append(("ERROR", f"Product fetch failed: {str(exc).splitlines()[0]}"))
+                        continue
+                    try:
                         snapshot = build_snapshot_from_html(html, url)
                         price, seller = verify_snapshot(snapshot, target, url)
-                        rec.update({
-                            "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                            "product_title": snapshot["title"],
-                            "price_cad": f"{price:.2f}",
-                            "seller": seller,
-                            "source_url": url,
-                            "status": "VERIFIED",
-                            "reason": "",
-                        })
-                        record_verified_mapping(vid, "BestBuy.ca", url, snapshot["title"])
-                        print(f"[BESTBUY VERIFIED] {target['product_title']} {target['storage']} "
-                              f"{target['color']} ({target['condition']}): ${price:.2f} CAD", flush=True)
-                        verified = True
-                        break
+                    except ValueError as exc:
+                        issues.append(("HOLD", f"Verification failed: {str(exc).splitlines()[0]}"))
+                        continue
                     except Exception as exc:
-                        rec["source_url"] = url
-                        last_err = str(exc).splitlines()[0]
-                if verified:
+                        issues.append(("ERROR", f"Product processing failed: {str(exc).splitlines()[0]}"))
+                        continue
+                    record_verified_mapping(vid, "BestBuy.ca", url, snapshot["title"])
+                    rec.update(
+                        checked_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+                        product_title=snapshot["title"], price_cad=f"{price:.2f}",
+                        seller=seller, source_url=url, status="VERIFIED", reason="",
+                    )
                     break
-
-            if not verified:
-                rec["reason"] = last_err
-                print(f"[BESTBUY HOLD] {target['product_title']} {target['storage']} "
-                      f"{target['color']} ({target['condition']}): {last_err}", flush=True)
+                if rec["status"] == "VERIFIED":
+                    break
+            if rec["status"] != "VERIFIED":
+                if issues:
+                    rec["status"] = "ERROR" if any(status == "ERROR" for status, _ in issues) else "HOLD"
+                    rec["reason"] = " | ".join(dict.fromkeys(reason for _, reason in issues))
+                else:
+                    rec["status"] = "NO_MATCH"
+                    rec["reason"] = "Search completed without an eligible candidate; listing availability is not confirmed."
         except Exception as exc:
-            rec["reason"] = str(exc).splitlines()[0]
-            print(f"[BESTBUY ERROR] {vid}: {rec['reason']}", flush=True)
-
+            rec.update(status="ERROR", price_cad="", seller="", reason=f"Best Buy processing failed: {str(exc).splitlines()[0]}")
+        label = rec["status"]
+        detail = f"${rec['price_cad']} CAD" if label == "VERIFIED" else rec["reason"]
+        print(f"[BESTBUY {label}] {target['product_title']} {target['storage']} "
+              f"{target['color']} ({target['condition']}): {detail}", flush=True)
         records.append(rec)
     return records
 

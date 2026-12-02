@@ -496,6 +496,24 @@ def _main_unlocked():
 
         write_rows(folder / "verified_offers.csv", offers, OFFER_FIELDS)
 
+        # BESTBUY_ERROR_GUARD_V1
+        if source == "BestBuy.ca":
+            from bestbuy_safety import bestbuy_group_hold_reason
+            hold_reason = bestbuy_group_hold_reason(group_targets, offers)
+            if hold_reason:
+                print(f"[BESTBUY GROUP HOLD] {hold_reason}", flush=True)
+                group_rep = report_rows(group_targets, [], offers, [], [], "HOLD")
+                for row in group_rep:
+                    row["status"] = "HOLD"
+                    row["reason"] = hold_reason
+                    row["proposed_price_cad"] = ""
+                    row["pricing_basis"] = ""
+                    row["source_color"] = ""
+                    row["source_variant_id"] = ""
+                    master_report[row["variant_id"]] = row
+                write_rows(folder / "catalogue_report.csv", list(master_report.values()), REPORT_FIELDS)
+                continue
+
         if any(o["status"] == "VERIFIED" for o in offers):
             prop_res = subprocess.run([sys.executable, "-u", str(CODE_DIR / "batch_proposals.py")], cwd=folder, check=True)
             if prop_res.returncode == 0:
