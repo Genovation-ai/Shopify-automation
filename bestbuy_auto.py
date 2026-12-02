@@ -21,36 +21,13 @@ OFFER_FIELDS = [
 
 
 def search_bestbuy_urls(target):
+    from bestbuy_search_parser import parse_search_candidates
     model = search_model_name(target["product_title"])
     query = f"Refurbished {target['condition']} {model} {target['storage']} {target['color']} Unlocked"
     search_url = f"https://www.bestbuy.ca/en-ca/search?search={quote_plus(query)}"
+    print(f"[BESTBUY SEARCH REQUEST] {search_url}", flush=True)
     html = fetch_html(search_url)
-    soup = BeautifulSoup(html, "lxml")
-
-    urls = []
-    seen = set()
-    for a in soup.select('a[href*="/en-ca/product/"]'):
-        href = (a.get("href") or "").strip()
-        if not href:
-            continue
-        full_url = href if href.startswith("http") else f"https://www.bestbuy.ca{href}"
-        try:
-            clean = canonical_url(full_url)
-        except ValueError:
-            continue
-        if clean in seen:
-            continue
-        card = a.find_parent(["li", "article", "div"])
-        card_text = " ".join((card.get_text(" ", strip=True) if card else a.get_text(" ", strip=True)).split())
-        try:
-            title_check(card_text, target)
-        except ValueError:
-            continue
-        seen.add(clean)
-        urls.append(clean)
-        if len(urls) >= 2:
-            break
-    return urls
+    return parse_search_candidates(html, target)
 
 
 def embedded_specs_text(html, url, title):
