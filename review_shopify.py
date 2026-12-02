@@ -1,0 +1,59 @@
+"""Shopify transport used only after Review validation. No requests on import."""
+import os
+import requests
+
+from review_guard import EXPECTED_STORE, UpdateRejected
+
+QUERY = """query ReviewVariant($id: ID!) {
+  productVariant(id: $id) {
+    id price product { id title status }
+    selectedOptions { name value }
+  }
+}"""
+MUTATION = """mutation ApplyReviewedPrices($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+  productVariantsBulkUpdate(productId: $productId, variants: $variants, allowPartialUpdates: false) {
+    productVariants { id price }
+    userErrors { field message }
+  }
+}"""
+
+
+class ShopifyReviewClient:
+    def __init__(self):
+        domain = os.getenv("SHOPIFY_STORE_DOMAIN", "").strip()
+        if domain != EXPECTED_STORE:
+            raise ValueError("Unexpected Shopify store. No updates started.")
+        self.domain = domain
+
+    def api(self, query, variables):
+        from shopify_auth import get_access_token
+        response = requests.post(
+            f"https://{self.domain}/admin/api/2026-10/graphql.json",
+            headers={"X-Shopify-Access-Token": get_access_token()},
+            json={"query": query, "variables": variables},
+            timeout=30, allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise ValueError(f"Shopify HTTP {response.status_code}; check current prices before retrying.")
+        result = response.json()
+        if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
+            raise ValueError("Shopify returned a GraphQL error or missing confirmation.")
+        return result["data"]
+
+    def check_store(self):
+        data = self.api("query ReviewCurrency { shop { currencyCode } }", {})
+        if data.get("shop", {}).get("currencyCode") != "CAD":
+            raise ValueError("Shopify currency is not CAD.")
+
+    def read_variant(self, vid):
+        return self.api(QUERY, {"id": vid}).get("productVariant")
+
+    def update_variants(self, product_id, proposals):
+        payload = self.api(MUTATION, dict(productId=product_id, variants=[
+            {"id": p["variant_id"], "price": p["proposed_price_cad"]} for p in proposals
+        ])).get("productVariantsBulkUpdate")
+        if not isinstance(payload, dict) or not isinstance(payload.get("userErrors"), list):
+            raise ValueError("Shopify returned no complete mutation confirmation.")
+        if payload["userErrors"]:
+            raise UpdateRejected("Shopify rejected the product update: " + str(payload["userErrors"]))
+        return payload.get("productVariants")

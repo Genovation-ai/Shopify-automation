@@ -14,6 +14,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--apply", action="store_true")
 parser.add_argument("--use-existing-proposals", action="store_true")
 args = parser.parse_args()
+if args.apply:
+    raise SystemExit("Live per-group updates are disabled. Use the guarded Review UI or scheduled_run.py --apply.")
 folder = get_data_dir()
 results = {}
 

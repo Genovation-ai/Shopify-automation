@@ -361,6 +361,8 @@ def oldest_grade_check(*anchors, checked_at=None):
 
 def record_grade_anchors(proposals, report, grade_prices, apply_changes):
     from agent_support import fresh
+    from review_guard import capture_proposals
+    capture_proposals(folder, proposals, report)
 
     accepted = (
         {"APPLIED_AND_VERIFIED", "ALREADY_CORRECT"}
@@ -402,6 +404,11 @@ def _main_unlocked():
     parser.add_argument("--storage", nargs="+", help="Filter storage sizes, e.g. 64GB.")
     parser.add_argument("--colors", nargs="+", help="Filter colours, e.g. Black.")
     args = parser.parse_args()
+    from review_guard import begin_preview, finish_preview, capture_offers
+    requested_apply = args.apply
+    # Build and validate a whole preview before any live mutation.
+    args.apply = False
+    begin_preview(folder)
 
     if not args.skip_catalog_refresh:
         print("=== 1. Refreshing Shopify Catalogue ===", flush=True)
@@ -495,6 +502,7 @@ def _main_unlocked():
             continue
 
         write_rows(folder / "verified_offers.csv", offers, OFFER_FIELDS)
+        capture_offers(folder, offers)
 
         # BESTBUY_ERROR_GUARD_V1
         if source == "BestBuy.ca":
@@ -563,6 +571,24 @@ def _main_unlocked():
         for r in group_rep:
             master_report[r["variant_id"]] = r
         write_rows(folder / "catalogue_report.csv", list(master_report.values()), REPORT_FIELDS)
+
+    finish_preview(folder, master_report)
+    if requested_apply:
+        from review_guard import apply_review, read_snapshot
+        preview = read_snapshot(folder)
+        selections = [
+            {"variant_id": vid, "price": p["proposed_price_cad"]}
+            for vid, p in preview["proposals"].items()
+            if preview["reports"][vid]["status"] == "PREVIEW" and p["action"] != "NO CHANGE"
+        ]
+        if selections:
+            results = apply_review(folder, preview["run_id"], selections, already_locked=True)
+            for result in results:
+                print(f"[GUARDED APPLY] {result['variant_id']}: {result['status']} — {result['reason']}", flush=True)
+            if any(row["status"] != "APPLIED_AND_VERIFIED" for row in results):
+                raise SystemExit("Guarded application stopped. Review results and Shopify before retrying.")
+        else:
+            print("No accepted changes to apply.", flush=True)
 
     print(f"\n=== Run Finished at {datetime.now().astimezone().isoformat(timespec='seconds')} ===", flush=True)
     print(f"Summary saved to catalogue_report.csv ({len(master_report)} total variants) and price_update_log.jsonl.")

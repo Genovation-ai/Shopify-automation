@@ -132,7 +132,14 @@ def load_json_file(path: Path, default=None):
 
 
 def save_json_file(path: Path, data):
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    from review_guard import atomic_json
+    from run_lock import RunAlreadyActive, exclusive_run
+    try:
+        with exclusive_run(DATA_DIR / ".repricer.lock"):
+            atomic_json(path, data)
+    except RunAlreadyActive:
+        st.error("A pricing run is active. Save settings after it finishes.")
+        st.stop()
 
 
 @st.cache_data(ttl=15, show_spinner=False)
@@ -368,120 +375,7 @@ def build_structured_updates_table(df_audit: pd.DataFrame, df_report: pd.DataFra
 
 
 def push_manual_shopify_price(variant_id: str, new_price_cad: float, reason_label: str = "Manual Review Approval") -> tuple[bool, str]:
-    from run_lock import RunAlreadyActive, exclusive_run
-
-    try:
-        with exclusive_run(DATA_DIR / ".repricer.lock"):
-            return _push_manual_shopify_price_unlocked(
-                variant_id, new_price_cad, reason_label
-            )
-    except RunAlreadyActive:
-        return False, "Another repricing or manual update is active. Try again after it finishes."
-
-
-def _push_manual_shopify_price_unlocked(variant_id: str, new_price_cad: float, reason_label: str = "Manual Review Approval") -> tuple[bool, str]:
-    try:
-        price_dec = Decimal(str(new_price_cad))
-        if not price_dec.is_finite() or price_dec <= 0:
-            return False, "Price must be a finite amount greater than $0.00 CAD."
-        price_dec = price_dec.quantize(Decimal("0.01"))
-        if price_dec <= 0:
-            return False, "Price must be at least $0.01 CAD."
-        price_str = f"{price_dec:.2f}"
-
-        import shopify_check as shopify
-        from batch_proposals import read_variant
-
-        variant = read_variant(variant_id)
-        product_id = variant["product"]["id"]
-        old_price = variant["price"]
-
-        mutation = """
-        mutation UpdateVariantPrice($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
-          productVariantsBulkUpdate(productId: $productId, variants: $variants) {
-            productVariants { id price }
-            userErrors { field message }
-          }
-        }
-        """
-        resp = requests.post(
-            f"https://{shopify.domain}/admin/api/2026-10/graphql.json",
-            headers={"X-Shopify-Access-Token": shopify.get_access_token()},
-            json={
-                "query": mutation,
-                "variables": {
-                    "productId": product_id,
-                    "variants": [{"id": variant_id, "price": price_str}],
-                },
-            },
-            timeout=30,
-        )
-        resp.raise_for_status()
-        if resp.status_code != 200:
-            return False, f"Unexpected Shopify HTTP status: {resp.status_code}"
-
-        data = resp.json()
-        if data.get("errors"):
-            return False, f"Shopify GraphQL errors: {data['errors']}"
-
-        payload = (data.get("data") or {}).get("productVariantsBulkUpdate")
-        if not isinstance(payload, dict):
-            return False, "Shopify returned no update confirmation. Check the current price before retrying."
-
-        if payload.get("userErrors"):
-            return False, f"Shopify rejected the update: {payload['userErrors']}"
-
-        returned = [
-            item for item in (payload.get("productVariants") or [])
-            if item.get("id") == variant_id
-        ]
-        if len(returned) != 1:
-            return False, "Shopify did not confirm the requested variant. Check its current price before retrying."
-
-        confirmed_price = Decimal(str(returned[0].get("price")))
-        if not confirmed_price.is_finite() or confirmed_price != price_dec:
-            return False, "Shopify returned a different price. Update is not verified."
-
-        saved = read_variant(variant_id)
-        saved_price = Decimal(str(saved.get("price")))
-        if (
-            saved.get("id") != variant_id
-            or saved.get("product", {}).get("id") != product_id
-            or not saved_price.is_finite()
-            or saved_price != price_dec
-        ):
-            return False, "Shopify readback did not match the requested update. Check the current price before retrying."
-
-        if REPORT_CSV.exists():
-            df_rep = pd.read_csv(REPORT_CSV, dtype={"variant_id": str})
-            mask = df_rep["variant_id"] == variant_id
-            if mask.any():
-                df_rep.loc[mask, "proposed_price_cad"] = price_str
-                df_rep.loc[mask, "status"] = "APPLIED_AND_VERIFIED"
-                df_rep.loc[mask, "pricing_basis"] = "APPROVED_UPDATE"
-                df_rep.loc[mask, "reason"] = f"{reason_label} (${old_price} -> ${price_str} CAD)"
-                df_rep.to_csv(REPORT_CSV, index=False)
-
-        audit_entry = {
-            "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "variant_id": variant_id,
-            "product_id": product_id,
-            "old_price_cad": str(old_price),
-            "new_price_cad": price_str,
-            "status": "APPLIED_AND_VERIFIED",
-            "pricing_basis": "APPROVED_UPDATE",
-            "seller": reason_label,
-        }
-        with open(AUDIT_JSONL, "a", encoding="utf-8") as af:
-            af.write(json.dumps(audit_entry) + "\n")
-
-        load_csv_cached.clear()
-        load_audit_log_cached.clear()
-        return True, f"Updated {variant_id} (${old_price} → ${price_str} CAD)"
-    except (InvalidOperation, ValueError):
-        return False, "Invalid price value entered."
-    except Exception as e:
-        return False, str(e)
+    return False, "Manual price overrides are disabled. Apply a fresh preview through guarded Review."
 
 
 def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: bool, selected_storage=None, selected_colors=None):
@@ -741,7 +635,7 @@ m2.metric(
 m3.metric(
     "Pending Review / Preview",
     f"{preview_cnt:,}",
-    "Ready in Review tab" if preview_cnt else "All reviewed",
+    "Ready in Review tab" if preview_cnt else "No pending preview changes",
 )
 m4.metric(
     "Need Attention",
@@ -862,81 +756,8 @@ with tab_products:
 
 # TAB 3: REVIEW (Review & Apply Selected Updates + Issues Requiring Action)
 with tab_review:
-    st.subheader("Step 1: Review & Apply Proposed Price Changes")
-    st.caption("Select the proposed price updates you want to publish and click 'Apply Selected Updates to Shopify'.")
-
-    search_price_map = (
-        df_searches.set_index("variant_id")["current_price"].to_dict()
-        if (not df_searches.empty and "variant_id" in df_searches.columns and "current_price" in df_searches.columns)
-        else {}
-    )
-
-    if not df_report_full.empty:
-        rev_filter_col1, rev_filter_col2 = st.columns([1, 2])
-        with rev_filter_col1:
-            rev_scope = st.selectbox(
-                "Show Variants",
-                options=[
-                    "Pending Preview / Unapplied Changes",
-                    "All Variants With Proposed Prices",
-                ],
-                index=0 if preview_cnt > 0 else 1,
-            )
-        with rev_filter_col2:
-            rev_query = st.text_input("Filter Review Queue", placeholder="e.g. iPhone 14 128GB")
-
-        df_rev = df_report_full.copy()
-        if "Pending" in rev_scope:
-            df_rev = df_rev[df_rev["status"].isin(["PREVIEW", "NOT_APPLIED"])]
-        else:
-            df_rev = df_rev[df_rev["proposed_price_cad"].notna() & (df_rev["proposed_price_cad"].astype(str) != "")]
-
-        if rev_query:
-            mask = df_rev.astype(str).apply(lambda x: x.str.contains(rev_query, case=False, na=False)).any(axis=1)
-            df_rev = df_rev[mask]
-
-        if not df_rev.empty:
-            df_rev_display = pd.DataFrame({
-                "Apply?": True,
-                "Model": df_rev["model"],
-                "Storage": df_rev["storage"],
-                "Colour": df_rev["color"],
-                "Condition": df_rev["condition"],
-                "Previous Price ($)": df_rev["variant_id"].map(lambda v: search_price_map.get(v, "N/A")),
-                "New Price ($)": pd.to_numeric(df_rev["proposed_price_cad"], errors="coerce"),
-                "Pricing Rule / Source": df_rev["reason"].fillna(df_rev["pricing_basis"]),
-                "Current Status": df_rev["status"],
-                "variant_id": df_rev["variant_id"],
-            })
-
-            col_cfg = {"variant_id": None} if not is_admin else {}
-            edited_rev = st.data_editor(
-                df_rev_display.head(150),
-                width="stretch",
-                hide_index=True,
-                height=340,
-                column_config=col_cfg,
-                disabled=["Model", "Storage", "Colour", "Condition", "Previous Price ($)", "Pricing Rule / Source", "Current Status", "variant_id"],
-            )
-
-            selected_to_apply = edited_rev[edited_rev["Apply?"] == True]
-            if st.button(f"✅ Apply Selected Updates to Shopify ({len(selected_to_apply)} variants)", type="primary"):
-                success_cnt = 0
-                prog = st.progress(0, text="Applying selected prices to Shopify...")
-                total_sel = max(len(selected_to_apply), 1)
-                for i, (_, r) in enumerate(selected_to_apply.iterrows(), 1):
-                    ok, _ = push_manual_shopify_price(
-                        str(r["variant_id"]),
-                        parse_positive_float(r["New Price ($)"], 0.0),
-                        reason_label="Reviewed & Approved via UI",
-                    )
-                    if ok:
-                        success_cnt += 1
-                    prog.progress(i / total_sel, text=f"Updated {i}/{len(selected_to_apply)}...")
-                st.success(f"Applied and verified {success_cnt}/{len(selected_to_apply)} variant prices on Shopify!")
-                st.rerun()
-        else:
-            st.info("No pending preview proposals right now. Click 'Check Competitor Prices' above or switch the dropdown to 'All Variants With Proposed Prices'.")
+    from review_ui import render_review
+    render_review(st, DATA_DIR)
 
     st.divider()
     col_act1, col_act2 = st.columns([1.3, 1])
@@ -949,39 +770,8 @@ with tab_review:
             st.dataframe(df_issues, width="stretch", hide_index=True, height=320)
 
     with col_act2:
-        st.subheader("Manual Price Override & Pin")
-        st.caption("Set a custom price for any variant or pin it so scheduled runs skip it.")
-        if not df_report_full.empty and available_models:
-            ov_model = st.selectbox("Product Model", options=available_models, key="ov_model")
-            df_m_sub = df_report_full[df_report_full["model"] == ov_model]
-            ov_options = [
-                f"{r['storage']} | {r['color']} | {r['condition']} (${r['proposed_price_cad'] or '0.00'}) — {r['variant_id']}"
-                for _, r in df_m_sub.iterrows()
-            ]
-            ov_choice = st.selectbox("Variant", options=ov_options, key="ov_variant")
-            chosen_vid = ov_choice.split(" — ")[-1].strip() if ov_choice else ""
-            cur_rows = df_m_sub[df_m_sub["variant_id"] == chosen_vid]
-            cur_row = cur_rows.iloc[0] if not cur_rows.empty else None
-            default_p = parse_positive_float(cur_row["proposed_price_cad"], 499.99) if cur_row is not None else 499.99
-
-            custom_price = st.number_input("Custom Shopify Price ($ CAD)", min_value=1.0, max_value=5000.0, value=default_p, step=1.0)
-            pin_variant = st.checkbox("Pin price (lock against automated changes)", value=(chosen_vid in pinned_variants))
-
-            if st.button("Apply Custom Price", width="stretch"):
-                ok, msg = push_manual_shopify_price(chosen_vid, custom_price, reason_label="Manual Store-Owner Override")
-                if ok:
-                    if pin_variant:
-                        pinned_variants[chosen_vid] = {
-                            "model": ov_model,
-                            "price_cad": f"{custom_price:.2f}",
-                            "pinned_at": datetime.now().isoformat(timespec="seconds"),
-                        }
-                    elif chosen_vid in pinned_variants:
-                        del pinned_variants[chosen_vid]
-                    save_json_file(PINS_JSON, pinned_variants)
-                    st.success(msg)
-                else:
-                    st.error(msg)
+        from review_ui import render_pins
+        render_pins(st, DATA_DIR, df_searches)
 
 # TAB 4: RULES (Clear Explanation + Live Dollar Preview Before Saving)
 with tab_rules:

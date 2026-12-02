@@ -1,0 +1,97 @@
+"""Review interface for saved previews; price amounts cannot be edited here."""
+from decimal import Decimal
+
+from review_guard import apply_review, read_snapshot, set_pin
+
+
+def render_review(st, folder):
+    st.subheader("Review proposed price changes")
+    st.caption("Select complete condition groups. Prices come from the saved preview and are checked again before applying.")
+    if "guarded_review_result" in st.session_state:
+        saved_result = st.session_state["guarded_review_result"]
+        results = saved_result["rows"]
+        st.caption(f"Last application results · Preview {saved_result['run_id'][:12]}")
+        confirmed = sum(r["status"] == "APPLIED_AND_VERIFIED" for r in results)
+        if confirmed == len(results):
+            st.success(f"Applied and independently verified {confirmed} variant prices.")
+        else:
+            st.warning(f"Verified {confirmed} of {len(results)} selected updates. Check each result before starting a new preview.")
+        st.dataframe(results, hide_index=True, width="stretch")
+    try:
+        data = read_snapshot(folder)
+    except FileNotFoundError:
+        st.info("Run a new preview to create a complete review snapshot. Older report rows cannot be applied.")
+        return
+    except Exception as error:
+        st.error(f"Cannot read preview: {error}")
+        return
+    if data["state"] != "COMPLETE":
+        st.info(f"Preview state: {data['state']}. Only a completed, unused preview can be applied.")
+        return
+    st.caption(f"Preview: {data['run_id'][:12]} · Completed: {data['finished_at']} (UTC)")
+    pending = [p for vid, p in data["proposals"].items()
+               if data["reports"].get(vid, {}).get("status") == "PREVIEW"
+               and Decimal(p["proposed_price_cad"]) != Decimal(p["current_shopify_price_cad"])]
+    if not pending:
+        st.info("No accepted price changes in this preview.")
+        return
+    rows = [dict(Select=False, Model=p["model"], Storage=p["storage"], Colour=p["color"],
+                 Condition=p["condition"], Previous=p["current_shopify_price_cad"],
+                 Proposed=p["proposed_price_cad"], Rule=p["pricing_basis"],
+                 Reason=data["reports"][p["variant_id"]].get("reason", ""),
+                 variant_id=p["variant_id"]) for p in pending]
+    with st.form("guarded_review_" + data["run_id"]):
+        edited = st.data_editor(rows, hide_index=True, width="stretch",
+                                disabled=[key for key in rows[0] if key != "Select"],
+                                column_config={"variant_id": None})
+        confirm = st.checkbox("I approve applying the selected preview prices to the live Shopify store.")
+        submitted = st.form_submit_button("Apply selected preview prices")
+    if submitted:
+        if not confirm:
+            st.error("Confirm live application before submitting.")
+            return
+        selections = [dict(variant_id=row["variant_id"], price=row["Proposed"]) for row in edited if row["Select"]]
+        try:
+            with st.spinner("Validating preview evidence, current Shopify prices and grade groups..."):
+                results = apply_review(folder, data["run_id"], selections)
+        except Exception as error:
+            st.error(f"Application stopped: {error}")
+            return
+        st.session_state["guarded_review_result"] = dict(run_id=data["run_id"], rows=results)
+        st.cache_data.clear()
+        st.rerun()
+
+
+def render_pins(st, folder, searches):
+    st.subheader("Pin variants")
+    st.caption("Pinned variants are excluded from automatic pricing. Manual price overrides are disabled while guarded Review is enabled.")
+    if searches.empty:
+        return
+    rows = searches.fillna("").astype(str).to_dict("records")
+    models = sorted({row["product_title"] for row in rows})
+    model = st.selectbox("Model to pin", models, key="guard_pin_model")
+    peers = {row["variant_id"]: row for row in rows if row["product_title"] == model}
+    vid = st.selectbox("Variant to pin", list(peers), index=None, placeholder="Choose a variant",
+                       format_func=lambda key: " | ".join(peers[key][field] for field in ("storage", "color", "condition")), key="guard_pin_variant")
+    if vid is None:
+        return
+    import json
+    from pathlib import Path
+    try:
+        path = Path(folder) / "pinned_variants.json"
+        pins = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+        if not isinstance(pins, dict):
+            raise ValueError("Invalid pin settings.")
+    except Exception as error:
+        st.error(str(error))
+        return
+    with st.form("guard_pin_" + vid):
+        enabled = st.checkbox("Exclude this variant from automated pricing", value=vid in pins)
+        save = st.form_submit_button("Save pin setting")
+    if save:
+        try:
+            set_pin(folder, vid, enabled)
+        except Exception as error:
+            st.error(str(error))
+        else:
+            st.success("Pin setting saved. No Shopify price was changed.")
