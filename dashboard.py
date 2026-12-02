@@ -190,6 +190,12 @@ def get_local_timezone_name() -> str:
 
 @st.cache_data(ttl=30, show_spinner=False)
 def get_schedule_details_cached(os_name: str, task_name: str, tz_label: str) -> dict:
+    if os_name != "nt":
+        return {
+            "state": "Not configured", "last_run": "Not available",
+            "next_run": "Not configured", "last_result": "Not available",
+            "failures": "Unknown", "timezone": "Not configured",
+        }
     info = {
         "state": "Unknown",
         "last_run": "N/A",
@@ -544,11 +550,34 @@ def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: boo
 
     return log_file.name
 
+# CATALOGUE_SYNC_UI_V1
+with st.sidebar:
+    st.markdown("### Catalogue")
+    st.caption("Load products from Shopify. This does not change prices.")
+    if st.button("Sync Shopify Catalogue", key="sync_shopify_catalogue", width="stretch"):
+        try:
+            from catalogue_sync import sync_catalogue
+            with st.spinner("Syncing Shopify products. Please keep this page open..."):
+                synced_count, sync_log = sync_catalogue()
+            load_csv_cached.clear()
+            load_audit_log_cached.clear()
+            st.session_state["catalogue_sync_notice"] = f"Synced {synced_count:,} variants. No prices changed."
+        except Exception as sync_error:
+            st.error(str(sync_error))
+        else:
+            st.rerun()
+    if st.session_state.get("catalogue_sync_notice"):
+        st.success(st.session_state.pop("catalogue_sync_notice"))
+    st.divider()
+
 # Load core datasets using mtime-aware caching
 df_report_full = load_csv_cached(str(REPORT_CSV), get_mtime(REPORT_CSV))
 df_searches = load_csv_cached(str(SEARCHES_CSV), get_mtime(SEARCHES_CSV))
 df_audit = load_audit_log_cached(str(AUDIT_JSONL), get_mtime(AUDIT_JSONL))
-available_models = sorted(df_report_full["model"].dropna().unique().tolist()) if (not df_report_full.empty and "model" in df_report_full.columns) else []
+if not df_searches.empty and "product_title" in df_searches.columns:
+    available_models = sorted(df_searches["product_title"].dropna().astype(str).unique().tolist())
+else:
+    available_models = sorted(df_report_full["model"].dropna().astype(str).unique().tolist()) if (not df_report_full.empty and "model" in df_report_full.columns) else []
 pricing_cfg = load_pricing_config()
 pinned_variants = load_json_file(PINS_JSON, {})
 mappings_data = load_json_file(MAPPINGS_JSON, {})
@@ -586,7 +615,7 @@ with st.sidebar:
         st.info(f"● Status: {sched_info['state']}")
 
     st.markdown(
-        f"**Last successful run:** `{sched_info['last_run']}`  \n"
+        f"**Last scheduled run:** `{sched_info['last_run']}`  \n"
         f"**Next scheduled run:** `{sched_info['next_run']}`  \n"
         f"**Timezone:** `{sched_info['timezone']}`  \n"
         f"**Failures / Health:** `{sched_info['failures']} ({sched_info['last_result']})`"
@@ -595,12 +624,12 @@ with st.sidebar:
     col_s1, col_s2 = st.columns(2)
     with col_s1:
         if sched_info["state"] == "Disabled":
-            if st.button("▶️ Resume", width="stretch"):
+            if st.button("▶️ Resume", width="stretch", disabled=(os.name != "nt")):
                 ok_t, msg_t = toggle_scheduled_task(True)
                 st.toast(msg_t, icon="✅" if ok_t else "⚠️")
                 st.rerun()
         else:
-            if st.button("⏸️ Pause", width="stretch"):
+            if st.button("⏸️ Pause", width="stretch", disabled=(os.name != "nt")):
                 ok_t, msg_t = toggle_scheduled_task(False)
                 st.toast(msg_t, icon="✅" if ok_t else "⚠️")
                 st.rerun()
@@ -653,7 +682,7 @@ if is_admin:
             "1. Select Products to Check",
             options=available_models,
             default=[],
-            placeholder="All Tracked iPhone Models (1,484 variants)",
+            placeholder="All synced iPhone models",
         )
     with wf2:
         run_mode = st.selectbox(
@@ -678,11 +707,11 @@ else:
             "Check Competitor Prices (Step 1: Preview Changes Safely Before Applying)",
             options=available_models,
             default=[],
-            placeholder="All Tracked iPhone Models (1,484 variants) — or pick specific models",
+            placeholder="All synced iPhone models — or pick specific models",
         )
     with wf2:
         st.write("")
-        if st.button("🔍 Check Competitor Prices", type="primary", width="stretch"):
+        if st.button("🔍 Check Competitor Prices", type="primary", width="stretch", disabled=df_searches.empty):
             log_name = launch_repricing_job(selected_models, apply_changes=False, skip_refresh=True)
             scope = ", ".join(selected_models) if selected_models else "All Models"
             st.toast(f"Checking competitor prices for {scope} in Preview Mode! Open the Review tab to approve.", icon="🔍")
