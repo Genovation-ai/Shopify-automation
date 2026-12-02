@@ -484,24 +484,17 @@ def _push_manual_shopify_price_unlocked(variant_id: str, new_price_cad: float, r
         return False, str(e)
 
 
-def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: bool):
+def launch_repricing_job(selected_models, apply_changes: bool, skip_refresh: bool, selected_storage=None, selected_colors=None):
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
     log_file = LOGS_DIR / f"run_{ts}.log"
     runner_script = LOGS_DIR / f"_ui_runner_{ts}.py"
 
-    cmd = [
-        sys.executable,
-        "-u",
-        str(BASE_DIR / "scheduled_run.py"),
-        "--approve-all",
-    ]
-    if apply_changes:
-        cmd.append("--apply")
-    if skip_refresh:
-        cmd.append("--skip-catalog-refresh")
-    if selected_models:
-        cmd.extend(["--models", *selected_models])
+    from ui_run_scope import build_ui_run_command
+    cmd = build_ui_run_command(
+        BASE_DIR, sys.executable, selected_models, apply_changes, skip_refresh,
+        storage=selected_storage or [], colors=selected_colors or [],
+    )
 
     script_code = (
         "import subprocess\n"
@@ -675,46 +668,63 @@ st.caption(
 )
 
 # Prominent Workflow Controls
-if is_admin:
-    wf1, wf2, wf3, wf4 = st.columns([2.2, 1.3, 1.2, 1.3])
-    with wf1:
-        selected_models = st.multiselect(
-            "1. Select Products to Check",
-            options=available_models,
-            default=[],
-            placeholder="All synced iPhone models",
+# SCOPED_PRICING_UI_V1
+from ui_run_scope import select_scope
+
+st.subheader("Check competitor prices")
+st.caption("Choose products, preview proposed prices, then review changes before applying them.")
+scope_rows = df_searches.fillna("").astype(str).to_dict("records")
+required_scope_columns = {"variant_id", "product_title", "storage", "color", "condition"}
+scope_ready = bool(scope_rows) and required_scope_columns.issubset(df_searches.columns)
+if not scope_ready:
+    scope_rows = []
+    st.info("Use Sync Shopify Catalogue in the sidebar to load products first.")
+
+all_models = st.checkbox("Include all synced models", value=False, key="scope_all_models")
+selected_models = st.multiselect(
+    "iPhone models", options=available_models, default=[],
+    placeholder="Choose a model to get started", key="scope_models", disabled=all_models,
+)
+effective_models = [] if all_models else selected_models
+model_scope = select_scope(scope_rows, models=effective_models)
+
+storage_options = sorted({row["storage"] for row in model_scope if row["storage"]})
+if "scope_storage" in st.session_state:
+    st.session_state["scope_storage"] = [v for v in st.session_state["scope_storage"] if v in storage_options]
+selected_storage = st.multiselect(
+    "Storage", options=storage_options, default=[],
+    placeholder="All storage sizes for selected models", key="scope_storage",
+)
+storage_scope = select_scope(model_scope, storage=selected_storage)
+color_options = sorted({row["color"] for row in storage_scope if row["color"]})
+if "scope_colors" in st.session_state:
+    st.session_state["scope_colors"] = [v for v in st.session_state["scope_colors"] if v in color_options]
+selected_colors = st.multiselect(
+    "Colours", options=color_options, default=[],
+    placeholder="All colours for selected storage sizes", key="scope_colors",
+)
+eligible_scope = select_scope(
+    scope_rows, models=effective_models, storage=selected_storage,
+    colors=selected_colors, pinned_ids=pinned_variants,
+)
+scope_chosen = all_models or bool(selected_models)
+eligible_count = len(eligible_scope) if scope_chosen else 0
+st.caption(f"Selected: {eligible_count:,} unpinned variants. All available conditions are included to preserve grade calculations.")
+if scope_chosen and eligible_scope:
+    with st.expander("View selected variants"):
+        st.dataframe(
+            pd.DataFrame(eligible_scope)[["product_title", "storage", "color", "condition"]],
+            hide_index=True, width="stretch",
         )
-    with wf2:
-        run_mode = st.selectbox(
-            "2. Execution Mode",
-            options=["Preview Changes (Safe)", "Apply Directly to Shopify"],
-            index=0,
-        )
-        apply_immediately = "Apply Directly" in run_mode
-    with wf3:
-        skip_refresh = st.checkbox("Reuse synced catalog", value=True, help="Skip full Shopify GraphQL export for faster checks.")
-    with wf4:
-        st.write("")
-        btn_label = "🔍 Check Prices (Preview)" if not apply_immediately else "⚡ Check & Apply Live"
-        if st.button(btn_label, type="primary", width="stretch"):
-            log_name = launch_repricing_job(selected_models, apply_immediately, skip_refresh)
-            scope = ", ".join(selected_models) if selected_models else "All Models"
-            st.toast(f"Started {run_mode} for {scope}! Logging to {log_name}.", icon="🔍")
-else:
-    wf1, wf2 = st.columns([3.5, 1.5])
-    with wf1:
-        selected_models = st.multiselect(
-            "Check Competitor Prices (Step 1: Preview Changes Safely Before Applying)",
-            options=available_models,
-            default=[],
-            placeholder="All synced iPhone models — or pick specific models",
-        )
-    with wf2:
-        st.write("")
-        if st.button("🔍 Check Competitor Prices", type="primary", width="stretch", disabled=df_searches.empty):
-            log_name = launch_repricing_job(selected_models, apply_changes=False, skip_refresh=True)
-            scope = ", ".join(selected_models) if selected_models else "All Models"
-            st.toast(f"Checking competitor prices for {scope} in Preview Mode! Open the Review tab to approve.", icon="🔍")
+
+if st.button("Preview selected prices", type="primary", width="stretch", disabled=(not scope_ready or eligible_count == 0)):
+    log_name = launch_repricing_job(
+        effective_models, apply_changes=False, skip_refresh=True,
+        selected_storage=selected_storage, selected_colors=selected_colors,
+    )
+    st.success(f"Preview started for {eligible_count:,} variants. No live price updates were requested.")
+    st.caption(f"Run log: {log_name}. Use Refresh in the sidebar to load new results, then open Review.")
+
 
 # Top Summary Metrics (100% Reconciled)
 m1, m2, m3, m4 = st.columns(4)
