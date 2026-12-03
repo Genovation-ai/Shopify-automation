@@ -56,79 +56,110 @@ def invalidate_mapping(variant_id):
         save_url_cache(cache)
 
 
-def fetch_html(url, timeout=90, retries=2):
-    """Fetch unblocked Canadian HTML using configured scraping API or Playwright fallback."""
-    time.sleep(random.uniform(1.0, 2.5))
-
+def _fetch_diagnostic(metadata, reason, attempt, retries):
+    """Small failure records; exclude URLs, body snippets, raw headers and credentials."""
+    from uuid import uuid4
+    record = dict(metadata, reason=reason, attempt=attempt, attempt_limit=retries,
+                  checked_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+    # Defense in depth if a provider unexpectedly echoes a configured key in a field.
+    text = json.dumps(record, sort_keys=True)
     if SCRAPER_API_KEY:
-        last_error = None
-        for attempt in range(retries):
-            try:
-                if SCRAPER_PROVIDER == "scrapfly":
+        text = text.replace(SCRAPER_API_KEY, "[REDACTED]")
+    print(f"[FETCH FAILURE] {text}", flush=True)
+    try:
+        directory = get_data_dir() / "logs"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / ("fetch_failure_" + uuid4().hex + ".json")
+        path.write_text(text + "\n", encoding="utf-8")
+    except OSError:
+        # An unwritable diagnostic folder must not turn a failed fetch into success.
+        print("[FETCH DIAGNOSTIC] Could not save failure metadata.", flush=True)
+
+
+def fetch_html(url, timeout=90, retries=2):
+    """Fetch and validate page shape; offer identity, stock and price checks remain downstream."""
+    from fetch_response import FetchFailure, response_metadata, validate_html
+    if type(retries) is not int or not 1 <= retries <= 3:
+        raise ValueError("Fetch attempts must be an integer between 1 and 3.")
+    if SCRAPER_API_KEY and SCRAPER_PROVIDER not in {"brightdata", "scrapfly"}:
+        raise ValueError("Unsupported scraper provider; use brightdata or scrapfly.")
+    time.sleep(random.uniform(1.0, 2.5))
+    provider = SCRAPER_PROVIDER if SCRAPER_API_KEY else "playwright"
+    for attempt in range(1, retries + 1):
+        metadata = response_metadata("", url, provider)
+        try:
+            if SCRAPER_API_KEY:
+                if provider == "scrapfly":
                     resp = requests.get(
                         "https://api.scrapfly.io/scrape",
-                        params={
-                            "key": SCRAPER_API_KEY,
-                            "url": url,
-                            "country": "ca",
-                            "asp": "true",
-                            "render_js": "true",
-                        },
+                        params={"key": SCRAPER_API_KEY, "url": url, "country": "ca",
+                                "asp": "true", "render_js": "true"},
                         timeout=timeout,
                     )
-                    if resp.status_code != 200:
-                        raise ValueError(f"Scrapfly HTTP {resp.status_code}")
-                    html = resp.json().get("result", {}).get("content", "")
-                    if not html:
-                        raise ValueError("Scrapfly returned empty HTML.")
-                    return html
-
-                # Default: Bright Data Web Unlocker API
-                resp = requests.post(
-                    "https://api.brightdata.com/request",
-                    headers={
-                        "Authorization": f"Bearer {SCRAPER_API_KEY}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "zone": SCRAPER_ZONE,
-                        "url": url,
-                        "format": "raw",
-                        "country": "ca",
-                    },
-                    timeout=timeout,
-                )
+                else:
+                    resp = requests.post(
+                        "https://api.brightdata.com/request",
+                        headers={"Authorization": f"Bearer {SCRAPER_API_KEY}", "Content-Type": "application/json"},
+                        json={"zone": SCRAPER_ZONE, "url": url, "format": "raw", "country": "ca"},
+                        timeout=timeout,
+                    )
+                metadata = response_metadata(resp.text, url, provider, resp.headers, resp.status_code)
                 if resp.status_code != 200:
-                    raise ValueError(f"Bright Data HTTP {resp.status_code}: {resp.text[:160]}")
-                if not resp.text or "access denied" in resp.text[:1000].casefold():
-                    raise ValueError("Target site denied access via unlocker.")
-                return resp.text
-            except (requests.Timeout, ValueError) as exc:
-                last_error = exc
-                if attempt < retries - 1:
-                    time.sleep(3)
-        raise ValueError(f"Fetch failed after {retries} attempts: {last_error}")
-
-    # Local Playwright fallback (used only when SCRAPER_API_KEY is not set)
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            locale="en-CA",
-            timezone_id="America/Vancouver",
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/130.0.0.0 Safari/537.36"
-            ),
-        )
-        page = context.new_page()
-        try:
-            page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(2500)
-            html = page.content()
-            if "access denied" in page.title().casefold():
-                raise ValueError("Local browser blocked (Access Denied). Set SCRAPER_API_KEY in .env.")
-            return html
-        finally:
-            browser.close()
+                    raise FetchFailure(f"Scraper HTTP {resp.status_code}.", retryable=resp.status_code not in {400, 401, 402, 403, 404, 422})
+                if provider == "scrapfly":
+                    try:
+                        payload = resp.json()
+                        result = payload.get("result") if isinstance(payload, dict) else None
+                        if not isinstance(result, dict):
+                            raise ValueError()
+                        status = result.get("status_code")
+                        headers = result.get("response_headers") or {}
+                        html = result.get("content", "")
+                        if not isinstance(headers, dict):
+                            headers = {}
+                        metadata = response_metadata(html, url, provider, headers, status)
+                        if payload.get("error") or result.get("error") or (status is not None and status != 200):
+                            raise FetchFailure("Scrapfly reported a failed target response.")
+                    except (ValueError, TypeError, AttributeError) as error:
+                        if isinstance(error, FetchFailure):
+                            raise
+                        raise FetchFailure("Scrapfly response envelope is invalid.") from None
+                else:
+                    html = resp.text
+            else:
+                from playwright.sync_api import sync_playwright, Error as PlaywrightError
+                try:
+                    with sync_playwright() as p:
+                        browser = p.chromium.launch(headless=True)
+                        try:
+                            context = browser.new_context(
+                                locale="en-CA", timezone_id="America/Vancouver",
+                                user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                            "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                            "Chrome/130.0.0.0 Safari/537.36"),
+                            )
+                            page = context.new_page()
+                            response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                            page.wait_for_timeout(2500)
+                            html = page.content()
+                            status = response.status if response is not None else None
+                            metadata = response_metadata(html, url, provider, status=status)
+                            if status is not None and status >= 400:
+                                raise FetchFailure(f"Local page HTTP {status}.")
+                        finally:
+                            browser.close()
+                except PlaywrightError:
+                    raise FetchFailure("Local browser request failed.") from None
+            return validate_html(html, url, metadata)
+        except requests.RequestException as error:
+            # requests exceptions may contain Scrapfly's API key in the request URL.
+            last_error = "Scraper connection/transport failure (" + type(error).__name__ + ")."
+            _fetch_diagnostic(metadata, last_error, attempt, retries)
+        except FetchFailure as error:
+            last_error = str(error)
+            _fetch_diagnostic(metadata, last_error, attempt, retries)
+            if not error.retryable:
+                raise ValueError("Fetch stopped: " + last_error) from None
+        if attempt < retries:
+            time.sleep(3 * attempt)
+    raise ValueError(f"Fetch failed after {retries} attempts: {last_error}")

@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 from bs4 import BeautifulSoup
 from agent_support import read_rows, search_model_name, write_rows
 from bestbuy_support import canonical_url, title_check, verify_snapshot
-from fetcher import fetch_html, invalidate_mapping, load_url_cache, record_verified_mapping
+from fetcher import fetch_html, load_url_cache, record_verified_mapping
 
 folder = get_data_dir()
 
@@ -174,8 +174,7 @@ def process_targets(targets):
                 if attempt_round == 0:
                     candidate_urls = cached_urls
                 else:
-                    if cached_urls:
-                        invalidate_mapping(vid)
+                    # Preserve candidates after failures; only a newly verified offer replaces them.
                     try:
                         candidate_urls = search_bestbuy_urls(target)
                     except Exception as exc:
