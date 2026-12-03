@@ -30,6 +30,9 @@ def search_model_name(model):
 
 
 def model_matches(title, target):
+    # Product titles may hyphenate model suffixes. Parse those suffixes
+    # before comparison so a Pro or Pro Max cannot become a base model.
+    title = re.sub(r"[-\u2010-\u2015]+", " ", title)
     normalize = lambda value: " ".join(value.casefold().split())
     models = re.findall(
         r"\biphone\s+(?:\d{1,2}e?|se|xr|xs|x)"

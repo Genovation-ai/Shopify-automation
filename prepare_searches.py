@@ -52,4 +52,7 @@ amazon_rows = [
 
 print(f"\nSaved {len(prepared)} entries to {file_path.name}")
 print(f"Amazon Excellent searches: {len(amazon_rows)}")
-print(f"Best Buy searches: {len(prepared) - len(amazon_rows)}")
+bestbuy_rows = [row for row in prepared if row["competitor_source"] == "BestBuy.ca"]
+derived_rows = [row for row in prepared if row["competitor_source"] == "DERIVED_MIDPOINT"]
+print(f"Best Buy searches: {len(bestbuy_rows)}")
+print(f"Derived Very Good prices (no direct search): {len(derived_rows)}")
