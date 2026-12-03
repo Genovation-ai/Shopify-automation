@@ -1,7 +1,7 @@
 import csv
-import re
 from pathlib import Path
 from runtime_paths import get_data_dir
+from agent_support import search_model_name
 
 import catalog_check as checked
 
@@ -18,7 +18,7 @@ for line_number, row in enumerate(checked.rows, start=2):
     if line_number in rejected_lines:
         continue
 
-    clean_model = re.split(r"\s*,\s*|\s+-\s+", row["product_title"])[0].strip()
+    clean_model = search_model_name(row["product_title"])
 
     search_query = (
         f"refurbished {clean_model} "

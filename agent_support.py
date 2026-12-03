@@ -23,10 +23,22 @@ def read_rows(path):
         return list(csv.DictReader(file))
 
 
+# Search names only: never use these aliases as approval, offer or group IDs.
+SEARCH_MODEL_ALIASES = {
+    "iPhone 13 - Christmas Deal!": "iPhone 13",
+    "iPhone 11, Black, 64GB, Very good Condition": "iPhone 11",
+    "iPhone 12, Black, 64GB, Very Good condition": "iPhone 12",
+    "iPhone 12, Blue, 64GB, Very Good Condition": "iPhone 12",
+    "iPhone 13 Pro, Graphite, 128GB, Very Good Condition": "iPhone 13 Pro",
+    "iPhone 13,Starlight , 128GB, Good Condition": "iPhone 13",
+    "iPhone XR, Black, 64GB, Good Condition": "iPhone XR",
+}
+
+
 def search_model_name(model):
-    # Only this reviewed catalogue label is an alias. Retain the original
-    # identity in approvals, Shopify validation, proposals and fallback groups.
-    return "iPhone 13" if model == "iPhone 13 - Christmas Deal!" else model
+    # Exact reviewed titles only. Conditions, storage, colours and original
+    # Shopify product identities still come from the unmodified target record.
+    return SEARCH_MODEL_ALIASES.get(model, model)
 
 
 def model_matches(title, target):
