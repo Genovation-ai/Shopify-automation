@@ -13,6 +13,7 @@ LABELS = {
     "FAILED": "Failed", "INTERRUPTED": "Interrupted — check results",
     "BLOCKED": "Blocked — check results", "CANCELLED": "Stopped or cancelled",
     "MISSED": "Missed scheduled time", "SKIPPED_BUSY": "Skipped — another cycle was active",
+    "COMPLETE": "Preview complete", "APPLIED": "Applied", "APPLYING": "Applying — verification pending",
     "PREVIEW": "Proposed change", "ALREADY_CORRECT": "Already at the correct price",
     "APPLIED_AND_VERIFIED": "Applied and verified", "HOLD": "Held for review",
     "HOLD_APPROVAL": "Approval needed", "ERROR": "Check failed",
@@ -39,8 +40,15 @@ def local_time(value):
 def summary_text(summary):
     if not isinstance(summary, dict) or not summary:
         return "No result counts recorded yet"
-    return " · ".join(f"{count:,} {status_label(key).lower()}" for key, count in summary.items()
-                      if isinstance(count, int) and count)
+    labels = {"PREVIEW": ("proposed change", "proposed changes"),
+              "NO_CANDIDATE": ("item without a verified match", "items without verified matches")}
+    parts = []
+    for key, count in summary.items():
+        if not isinstance(count, int) or not count:
+            continue
+        label = labels[key][0 if count == 1 else 1] if key in labels else status_label(key).lower()
+        parts.append(f"{count:,} {label}")
+    return " · ".join(parts)
 
 
 def hold_reason(reason):
@@ -160,3 +168,15 @@ def _render_manual_progress(st, folder, log_name):
         st.caption("If the service restarts, a missing completion marker does not confirm that the job is still running.")
     with st.expander("Preview log details"):
         st.code("\n".join(text.splitlines()[-60:]), language="text")
+
+
+def preview_label(label):
+    """Format the guard's existing label for display without altering its run ID."""
+    parts = str(label).split(" · ")
+    if len(parts) < 3:
+        return str(label)
+    return " · ".join([local_time(parts[0]), *parts[1:-1], status_label(parts[-1])])
+
+
+def pricing_rule_label(value):
+    return {"EXACT_COLOUR": "Matching colour offer", "ESTIMATED_GRADE_PRICE": "Calculated from condition prices"}.get(value, str(value).replace("_", " ").capitalize())

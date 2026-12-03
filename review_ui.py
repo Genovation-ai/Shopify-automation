@@ -1,7 +1,7 @@
 """Review interface for saved previews; price amounts cannot be edited here."""
 from decimal import Decimal
 
-from ui_run_display import application_rows, hold_reason, local_time, price_change, status_label
+from ui_run_display import application_rows, hold_reason, local_time, price_change, status_label, preview_label, pricing_rule_label
 
 from review_guard import apply_review, read_snapshot, set_pin, list_previews
 
@@ -35,7 +35,7 @@ def render_review(st, folder):
         data = read_snapshot(folder)
         previews = list_previews(folder)
         if len(previews) > 1:
-            labels = dict(previews)
+            labels = {run_id: preview_label(label) for run_id, label in previews}
             options = [data["run_id"]] + [run_id for run_id, _ in previews if run_id != data["run_id"]]
             chosen = st.selectbox("Saved preview", options, format_func=lambda run_id: labels.get(run_id, "Latest preview"), key="saved_review_preview")
             data = read_snapshot(folder, chosen)
@@ -51,7 +51,7 @@ def render_review(st, folder):
             for r in data.get("reports", {}).values()
             if r.get("status") in {"HOLD", "HOLD_APPROVAL", "ERROR", "NO_CANDIDATE"}]
     if held:
-        st.warning(f"{len(held):,} items need attention in this preview. Held items cannot be applied; the grade-group checks still apply.")
+        st.warning(f"{len(held):,} {'item needs' if len(held) == 1 else 'items need'} attention in this preview. Held items cannot be applied; the grade-group checks still apply.")
         st.dataframe(held, hide_index=True, width="stretch")
         with st.expander("Technical hold details"):
             st.dataframe([r for r in data["reports"].values()
@@ -67,17 +67,18 @@ def render_review(st, folder):
     if not pending:
         st.info("No accepted price changes in this preview.")
         return
-    st.caption(f"{len(pending):,} proposed changes · All amounts are CAD. Positive change means an increase; negative means a decrease.")
+    st.caption(f"{len(pending):,} proposed {'change' if len(pending) == 1 else 'changes'} · All amounts are CAD. Positive change means an increase; negative means a decrease.")
     select_all = st.checkbox("Select all changes in this preview", key="review_all_" + data["run_id"])
     rows = [dict(Select=select_all, Model=p["model"], Storage=p["storage"], Colour=p["color"],
                  Condition=p["condition"], Previous=p["current_shopify_price_cad"],
-                 Proposed=p["proposed_price_cad"], Change=price_change(p["current_shopify_price_cad"], p["proposed_price_cad"]), Rule=p["pricing_basis"],
+                 Proposed=p["proposed_price_cad"], Change=price_change(p["current_shopify_price_cad"], p["proposed_price_cad"]), Rule=pricing_rule_label(p["pricing_basis"]),
                  Reason=data["reports"][p["variant_id"]].get("reason", ""),
                  variant_id=p["variant_id"]) for p in pending]
     with st.form("guarded_review_" + data["run_id"]):
         edited = st.data_editor(rows, hide_index=True, width="stretch",
                                 disabled=[key for key in rows[0] if key != "Select"],
-                                column_config={"variant_id": None})
+                                column_config={"variant_id": None, "Previous": "Current (CAD)",
+                                               "Proposed": "Proposed (CAD)", "Change": "Change (CAD)"})
         confirm = st.checkbox("I approve applying the selected preview prices to the live Shopify store.")
         submitted = st.form_submit_button("Apply selected preview prices")
     if submitted:
