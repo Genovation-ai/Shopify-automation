@@ -1,6 +1,8 @@
 """Review interface for saved previews; price amounts cannot be edited here."""
 from decimal import Decimal
 
+from ui_run_display import application_rows, hold_reason, local_time, price_change, status_label
+
 from review_guard import apply_review, read_snapshot, set_pin, list_previews
 
 
@@ -12,11 +14,19 @@ def render_review(st, folder):
         results = saved_result["rows"]
         st.caption(f"Last application results · Preview {saved_result['run_id'][:12]}")
         confirmed = sum(r["status"] == "APPLIED_AND_VERIFIED" for r in results)
-        if confirmed == len(results):
+        if results and confirmed == len(results):
             st.success(f"Applied and independently verified {confirmed} variant prices.")
         else:
             st.warning(f"Verified {confirmed} of {len(results)} selected updates. Check each result before starting a new preview.")
-        st.dataframe(results, hide_index=True, width="stretch")
+        try:
+            applied_snapshot = read_snapshot(folder, saved_result["run_id"])
+        except Exception:
+            applied_snapshot = {}
+            st.warning("Product details for this applied preview are unavailable. Variant IDs remain in the results.")
+        st.dataframe(application_rows(results, applied_snapshot), hide_index=True, width="stretch",
+                     column_config={"Variant ID": None})
+        with st.expander("Technical application results"):
+            st.dataframe(results, hide_index=True, width="stretch")
     from automation_store import cycle_active
     if cycle_active(folder):
         st.info("An automation cycle is running. Review and application are available after it finishes.")
@@ -35,20 +45,33 @@ def render_review(st, folder):
     except Exception as error:
         st.error(f"Cannot read preview: {error}")
         return
+    held = [dict(Model=r.get("model", ""), Storage=r.get("storage", ""),
+                 Colour=r.get("color", ""), Condition=r.get("condition", ""),
+                 Status=status_label(r.get("status", "")), Details=hold_reason(r.get("reason", "")))
+            for r in data.get("reports", {}).values()
+            if r.get("status") in {"HOLD", "HOLD_APPROVAL", "ERROR", "NO_CANDIDATE"}]
+    if held:
+        st.warning(f"{len(held):,} items need attention in this preview. Held items cannot be applied; the grade-group checks still apply.")
+        st.dataframe(held, hide_index=True, width="stretch")
+        with st.expander("Technical hold details"):
+            st.dataframe([r for r in data["reports"].values()
+                          if r.get("status") in {"HOLD", "HOLD_APPROVAL", "ERROR", "NO_CANDIDATE"}],
+                         hide_index=True, width="stretch")
     if data["state"] != "COMPLETE":
         st.info(f"Preview state: {data['state']}. Only a completed, unused preview can be applied.")
         return
-    st.caption(f"Preview: {data['run_id'][:12]} · Completed: {data['finished_at']} (UTC)")
+    st.caption(f"Preview: {data['run_id'][:12]} · Completed: {local_time(data['finished_at'])}")
     pending = [p for vid, p in data["proposals"].items()
                if data["reports"].get(vid, {}).get("status") == "PREVIEW"
                and Decimal(p["proposed_price_cad"]) != Decimal(p["current_shopify_price_cad"])]
     if not pending:
         st.info("No accepted price changes in this preview.")
         return
+    st.caption(f"{len(pending):,} proposed changes · All amounts are CAD. Positive change means an increase; negative means a decrease.")
     select_all = st.checkbox("Select all changes in this preview", key="review_all_" + data["run_id"])
     rows = [dict(Select=select_all, Model=p["model"], Storage=p["storage"], Colour=p["color"],
                  Condition=p["condition"], Previous=p["current_shopify_price_cad"],
-                 Proposed=p["proposed_price_cad"], Rule=p["pricing_basis"],
+                 Proposed=p["proposed_price_cad"], Change=price_change(p["current_shopify_price_cad"], p["proposed_price_cad"]), Rule=p["pricing_basis"],
                  Reason=data["reports"][p["variant_id"]].get("reason", ""),
                  variant_id=p["variant_id"]) for p in pending]
     with st.form("guarded_review_" + data["run_id"]):

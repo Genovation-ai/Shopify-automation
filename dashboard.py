@@ -579,7 +579,8 @@ st.caption(f"Selected: {eligible_count:,} unpinned variants. All available condi
 if scope_chosen and eligible_scope:
     with st.expander("View selected variants"):
         st.dataframe(
-            pd.DataFrame(eligible_scope)[["product_title", "storage", "color", "condition"]],
+            pd.DataFrame(eligible_scope)[["product_title", "storage", "color", "condition"]].rename(
+                columns={"product_title": "Model", "storage": "Storage", "color": "Colour", "condition": "Condition"}),
             hide_index=True, width="stretch",
         )
 
@@ -589,7 +590,11 @@ if st.button("Preview selected prices", type="primary", width="stretch", disable
         selected_storage=selected_storage, selected_colors=selected_colors,
     )
     st.success(f"Preview started for {eligible_count:,} variants. No live price updates were requested.")
-    st.caption(f"Run log: {log_name}. Use Refresh in the sidebar to load new results, then open Review.")
+    st.session_state["_ui_preview_log"] = log_name
+
+if st.session_state.get("_ui_preview_log"):
+    from ui_run_display import render_manual_progress
+    render_manual_progress(st, DATA_DIR, st.session_state["_ui_preview_log"])
 
 
 # Top Summary Metrics (100% Reconciled)

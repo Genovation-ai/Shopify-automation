@@ -1,20 +1,14 @@
 """Browser controls and truthful status for the persistent cloud scheduler."""
 from datetime import datetime, time, timezone
+
+from ui_run_display import (local_time, status_label, summary_text, refresh_fragment,
+                            check_session, refresh_on_completion)
 import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from automation_store import (ZONE, cycle_active, load_config, load_jobs, next_slot,
                               request_run, request_stop, save_config, scope_hash, selected_groups)
-
-
-def local_time(value):
-    if not value:
-        return "Not available"
-    try:
-        return datetime.fromisoformat(value).astimezone(ZoneInfo(ZONE)).strftime("%b %d, %I:%M %p %Z")
-    except (ValueError, TypeError):
-        return str(value)
 
 
 def worker_status(folder):
@@ -29,6 +23,11 @@ def worker_status(folder):
 
 
 def render_status(st, folder):
+    refresh_fragment(st, _render_status, folder)
+
+
+def _render_status(st, folder):
+    check_session(st)
     st.markdown("### Automation schedule")
     try:
         config = load_config(folder)
@@ -52,7 +51,7 @@ def render_status(st, folder):
         st.write("Next planned run:", label)
         jobs = load_jobs(folder, 100)
         completed = next((job for job in jobs if job["state"] in {"SUCCESS", "COMPLETED_WITH_HOLDS"}), None)
-        st.caption("Last completed cycle: " + (local_time(completed.get("finished_at")) + " · " + completed["state"] if completed else "No completed cycle yet"))
+        st.caption("Last completed cycle: " + (local_time(completed.get("finished_at")) + " · " + status_label(completed["state"]) if completed else "No completed cycle yet"))
         if st.button("Pause future runs" if config["enabled"] else "Resume saved schedule", key="automation_toggle", width="stretch",
                      disabled=not (Path(folder) / "automation_schedule.json").exists()):
             save_config(folder, dict(config, enabled=not config["enabled"]))
@@ -114,36 +113,75 @@ def render_controls(st, folder, searches):
             st.success("Automation settings saved. Changes apply to future runs.")
             st.rerun()
     st.divider()
+    refresh_fragment(st, _render_activity, folder)
+
+
+def _render_activity(st, folder):
+    check_session(st)
+    config = load_config(folder)
+    jobs = load_jobs(folder, 200)
+    refresh_on_completion(st, jobs)
+    st.subheader("Current cycle and results")
+    st.caption("Progress updates every 5 seconds while this dashboard is open. Settings above are saved only when you click Save automation settings.")
     st.write("Run the saved configuration once, even while the daily schedule is paused.")
-    active = cycle_active(folder)
-    if st.button("Run saved " + config["mode"].lower() + " cycle once", disabled=active or not (Path(folder) / "automation_schedule.json").exists()):
+    active = cycle_active(folder) or any(j["state"] in {"QUEUED", "RUNNING"} for j in jobs)
+    healthy, worker = worker_status(folder)
+    if st.button("Run saved " + config["mode"].lower() + " cycle once", disabled=active or not healthy or not (Path(folder) / "automation_schedule.json").exists()):
         try:
             job = request_run(folder)
         except Exception as error:
             st.error(str(error))
         else:
-            st.success(f"Cycle queued: {job['job_id']}. Refresh to see progress.")
-    healthy, worker = worker_status(folder)
-    if worker.get("active_job"):
-        job_id = worker["active_job"]
+            st.session_state["_ui_queued_notice"] = job["job_id"]
+            st.rerun()
+    if st.session_state.pop("_ui_queued_notice", None):
+        st.success("Cycle queued. Progress will appear here automatically.")
+    if not healthy:
+        st.warning("Scheduler heartbeat is unavailable or stale. New manual cycles are disabled until it recovers.")
+    current = next((j for j in jobs if j["state"] in {"QUEUED", "RUNNING"}), None)
+    if current:
+        job_id = current["job_id"]
+        st.info(status_label(current["state"]) + " · " + ("Preview only — no live price updates" if current["config"]["mode"] == "PREVIEW" else "Automatic live updates"))
         progress_path = Path(folder) / "automation_jobs" / (job_id + ".progress.json")
-        if progress_path.exists():
-            progress = json.loads(progress_path.read_text())
-            st.write(progress.get("reason", "Cycle running"))
-            total = progress.get("total_groups", 0)
-            if total:
-                st.progress(min(progress.get("completed_groups", 0) / total, 1))
-        if st.button("Stop after current grade group"):
+        try:
+            progress = json.loads(progress_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            progress = {}
+        st.write(progress.get("reason") or "Waiting for the scheduler to start this cycle.")
+        total = progress.get("total_groups", 0)
+        completed = progress.get("completed_groups", 0)
+        if isinstance(total, int) and total > 0 and isinstance(completed, int):
+            st.progress(max(0.0, min(completed / total, 1.0)))
+            st.caption(f"{completed:,} of {total:,} grade groups finished. A group is one model, storage size and colour across its conditions.")
+        if (Path(folder) / "automation_jobs" / (job_id + ".stop")).exists():
+            st.warning("Stop requested. Waiting for the current grade group to finish.")
+        elif st.button("Stop after current grade group", key="auto_stop_current"):
             request_stop(folder, job_id)
-            st.info("Stop requested. The current group may finish before the cycle stops.")
+            st.rerun()
+    elif jobs:
+        latest = jobs[0]
+        label = status_label(latest["state"])
+        if latest["state"] == "SUCCESS":
+            st.success("Latest cycle: " + label)
+        elif latest["state"] in {"FAILED", "BLOCKED", "INTERRUPTED"}:
+            st.error("Latest cycle: " + label)
+        else:
+            st.warning("Latest cycle: " + label)
+        st.write(summary_text(latest.get("summary", {})))
+        if latest["config"]["mode"] == "PREVIEW":
+            st.caption("This was a preview cycle. It did not request live Shopify price updates. Open Review to inspect its saved previews.")
+        if latest.get("reason"):
+            st.caption(latest["reason"])
     st.subheader("Automation run history")
     jobs = load_jobs(folder, 30)
     if not jobs:
         st.info("No automation cycles yet.")
         return
-    st.dataframe([dict(Run=j["job_id"], Mode=j["config"]["mode"], State=j["state"],
-                       Scheduled=local_time(j["scheduled_at"]), Reason=j.get("reason", ""), Summary=str(j.get("summary", {}))) for j in jobs],
+    st.dataframe([dict(Run=j["job_id"], Mode=j["config"]["mode"], State=status_label(j["state"]),
+                       Scheduled=local_time(j["scheduled_at"]), Reason=j.get("reason", ""), Results=summary_text(j.get("summary", {}))) for j in jobs],
                  hide_index=True, width="stretch")
+    if st.session_state.get("automation_log") not in {j["job_id"] for j in jobs}:
+        st.session_state.pop("automation_log", None)
     selected = st.selectbox("Cycle log", [job["job_id"] for job in jobs], key="automation_log")
     log_path = Path(folder) / "logs" / ("automation_" + selected + ".log")
     if log_path.exists():
