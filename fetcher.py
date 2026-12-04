@@ -76,7 +76,7 @@ def _fetch_diagnostic(metadata, reason, attempt, retries):
         print("[FETCH DIAGNOSTIC] Could not save failure metadata.", flush=True)
 
 
-def fetch_html(url, timeout=90, retries=2):
+def fetch_html(url, timeout=None, retries=2):
     """Fetch and validate page shape; offer identity, stock and price checks remain downstream."""
     from fetch_response import FetchFailure, response_metadata, validate_html
     if type(retries) is not int or not 1 <= retries <= 3:
@@ -85,15 +85,26 @@ def fetch_html(url, timeout=90, retries=2):
         raise ValueError("Unsupported scraper provider; use brightdata or scrapfly.")
     time.sleep(random.uniform(1.0, 2.5))
     provider = SCRAPER_PROVIDER if SCRAPER_API_KEY else "playwright"
+    if timeout is None:
+        timeout = 155 if provider == "scrapfly" else 90
     for attempt in range(1, retries + 1):
         metadata = response_metadata("", url, provider)
         try:
             if SCRAPER_API_KEY:
                 if provider == "scrapfly":
+                    from urllib.parse import urlsplit
+                    params = {"key": SCRAPER_API_KEY, "url": url, "country": "ca",
+                              "unblocker": "true", "render_js": "true",
+                              "proxy_pool": "public_datacenter_pool", "cache": "false"}
+                    target_url = urlsplit(url)
+                    if (target_url.hostname in {"bestbuy.ca", "www.bestbuy.ca"}
+                            and target_url.path.rstrip("/") == "/en-ca/search"):
+                        # Product links must render before discovery examines the page.
+                        # Missing selectors/errors remain failures, never a NO_MATCH.
+                        params["wait_for_selector"] = 'a[href*="/en-ca/product/"]'
                     resp = requests.get(
                         "https://api.scrapfly.io/scrape",
-                        params={"key": SCRAPER_API_KEY, "url": url, "country": "ca",
-                                "asp": "true", "render_js": "true"},
+                        params=params,
                         timeout=timeout,
                     )
                 else:
