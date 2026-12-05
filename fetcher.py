@@ -1,4 +1,4 @@
-"""Unblocked Canadian HTML fetcher (Bright Data Web Unlocker / Scrapfly / Playwright fallback)
+"""Unblocked Canadian HTML fetcher (Bright Data / Scrapfly / Scrape.do / Playwright fallback)
 plus persistent ASIN/Web-Code URL cache.
 """
 import json
@@ -7,6 +7,7 @@ import random
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from runtime_paths import get_data_dir
 
 import requests
@@ -63,8 +64,10 @@ def _fetch_diagnostic(metadata, reason, attempt, retries):
                   checked_at=datetime.now().astimezone().isoformat(timespec="seconds"))
     # Defense in depth if a provider unexpectedly echoes a configured key in a field.
     text = json.dumps(record, sort_keys=True)
-    if SCRAPER_API_KEY:
-        text = text.replace(SCRAPER_API_KEY, "[REDACTED]")
+    for secret in (SCRAPER_API_KEY, os.getenv("AMAZON_SCRAPER_API_KEY", "").strip(),
+                   os.getenv("BESTBUY_SCRAPER_API_KEY", "").strip()):
+        if secret:
+            text = text.replace(secret, "[REDACTED]")
     print(f"[FETCH FAILURE] {text}", flush=True)
     try:
         directory = get_data_dir() / "logs"
@@ -76,24 +79,41 @@ def _fetch_diagnostic(metadata, reason, attempt, retries):
         print("[FETCH DIAGNOSTIC] Could not save failure metadata.", flush=True)
 
 
+
+def _provider_for_url(url):
+    """An explicit store override requires its own key; never reuse another provider's key."""
+    host = (urlsplit(url).hostname or "").lower()
+    prefix = ("AMAZON" if host in {"amazon.ca", "www.amazon.ca"}
+              else "BESTBUY" if host in {"bestbuy.ca", "www.bestbuy.ca"} else None)
+    if prefix:
+        provider = os.getenv(prefix + "_SCRAPER_PROVIDER", "").strip().lower()
+        key = os.getenv(prefix + "_SCRAPER_API_KEY", "").strip()
+        if provider or key:
+            if provider not in {"brightdata", "scrapfly", "scrapedo"}:
+                raise ValueError(prefix + " scraper provider must be brightdata, scrapfly or scrapedo.")
+            if not key:
+                raise ValueError(prefix + " scraper API key is missing; no fallback was attempted.")
+            return provider, key
+    if SCRAPER_API_KEY and SCRAPER_PROVIDER not in {"brightdata", "scrapfly", "scrapedo"}:
+        raise ValueError("Unsupported scraper provider; use brightdata, scrapfly or scrapedo.")
+    return (SCRAPER_PROVIDER, SCRAPER_API_KEY) if SCRAPER_API_KEY else ("playwright", "")
+
+
 def fetch_html(url, timeout=None, retries=2):
     """Fetch and validate page shape; offer identity, stock and price checks remain downstream."""
     from fetch_response import FetchFailure, response_metadata, validate_html
     if type(retries) is not int or not 1 <= retries <= 3:
         raise ValueError("Fetch attempts must be an integer between 1 and 3.")
-    if SCRAPER_API_KEY and SCRAPER_PROVIDER not in {"brightdata", "scrapfly"}:
-        raise ValueError("Unsupported scraper provider; use brightdata or scrapfly.")
+    provider, api_key = _provider_for_url(url)
     time.sleep(random.uniform(1.0, 2.5))
-    provider = SCRAPER_PROVIDER if SCRAPER_API_KEY else "playwright"
     if timeout is None:
         timeout = 155 if provider == "scrapfly" else 90
     for attempt in range(1, retries + 1):
         metadata = response_metadata("", url, provider)
         try:
-            if SCRAPER_API_KEY:
+            if api_key:
                 if provider == "scrapfly":
-                    from urllib.parse import urlsplit
-                    params = {"key": SCRAPER_API_KEY, "url": url, "country": "ca",
+                    params = {"key": api_key, "url": url, "country": "ca",
                               "unblocker": "true", "render_js": "true",
                               "proxy_pool": "public_datacenter_pool", "cache": "false"}
                     target_url = urlsplit(url)
@@ -107,10 +127,20 @@ def fetch_html(url, timeout=None, retries=2):
                         params=params,
                         timeout=timeout,
                     )
+                elif provider == "scrapedo":
+                    # Match the tested Canada/datacenter/non-rendered HTML request.
+                    # No automatic paid Super or JavaScript escalation.
+                    resp = requests.get(
+                        "https://api.scrape.do/",
+                        params={"token": api_key, "url": url, "geoCode": "ca",
+                                "super": "false", "render": "false"},
+                        timeout=timeout,
+                        allow_redirects=False,
+                    )
                 else:
                     resp = requests.post(
                         "https://api.brightdata.com/request",
-                        headers={"Authorization": f"Bearer {SCRAPER_API_KEY}", "Content-Type": "application/json"},
+                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                         json={"zone": SCRAPER_ZONE, "url": url, "format": "raw", "country": "ca"},
                         timeout=timeout,
                     )
@@ -163,7 +193,7 @@ def fetch_html(url, timeout=None, retries=2):
                     raise FetchFailure("Local browser request failed.") from None
             return validate_html(html, url, metadata)
         except requests.RequestException as error:
-            # requests exceptions may contain Scrapfly's API key in the request URL.
+            # Provider request URLs may contain API keys; never expose raw exceptions.
             last_error = "Scraper connection/transport failure (" + type(error).__name__ + ")."
             _fetch_diagnostic(metadata, last_error, attempt, retries)
         except FetchFailure as error:
