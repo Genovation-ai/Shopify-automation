@@ -2,6 +2,7 @@
 from datetime import datetime
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,16 @@ from device_offers import search_urls, verify_amazon, verify_bestbuy, propose
 from run_lock import exclusive_run
 
 
+
+def discovery_query(row, store):
+    """Retailers do not consistently index UPCs in search; verify UPC on the product."""
+    name=re.sub(r'\(\s*(?:brand new|open[ -]?box|renewed|refurbished)\s*\)', '', row['title'], flags=re.I)
+    name=re.sub(r'\b(?:brand new|open[ -]?box|renewed|refurbished)\b', '', name, flags=re.I)
+    name=' '.join(name.replace('–',' ').replace('—',' ').split()).strip(' -')
+    suffix={'New':'','Open Box':'open box','Refurbished':'renewed' if store=='Amazon.ca' else 'refurbished'}[row['condition']]
+    return ' '.join(part for part in (name,suffix) if part)
+
+
 def preview_rows(rows, handles, fetch):
     if not handles or len(handles)>3 or len(set(handles))!=len(handles):raise ValueError('Select one to three distinct devices.')
     selected=[r for r in rows if r['handle'] in handles]
@@ -20,19 +31,24 @@ def preview_rows(rows, handles, fetch):
     results=[]
     for row in selected:
         result=dict(handle=row['handle'],title=row['title'],variant_id=row['variant_id'],condition=row['condition'],
-                    current_price_cad=row['price_cad'],status='HOLD',reason=row['reason'],offers=[])
+                    current_price_cad=row['price_cad'],status='HOLD',reason=row['reason'],offers=[],checks=[])
         if row['status']!='READY_FOR_PREVIEW':results.append(result);continue
         issues=[]
         for store in ('Amazon.ca','BestBuy.ca'):
-            query=quote_plus(row['upc']+' '+row['condition'])
+            query=quote_plus(discovery_query(row,store))
             url=('https://www.amazon.ca/s?k='+query if store=='Amazon.ca'
                  else 'https://www.bestbuy.ca/en-ca/search?search='+query)
+            check=dict(store=store,search_url=url,status='SEARCHING')
+            result['checks'].append(check)
             try:
                 candidates=search_urls(fetch(url),store)
                 product=candidates[0]
+                check.update(product_url=product,status='VERIFYING')
                 verify=verify_amazon if store=='Amazon.ca' else verify_bestbuy
                 result['offers'].append(verify(fetch(product),product,row))
+                check['status']='VERIFIED'
             except ValueError as error:
+                check.update(status='HOLD',reason=str(error))
                 issues.append(store+': '+str(error))
         if issues:result['reason']=' '.join(issues)
         else:

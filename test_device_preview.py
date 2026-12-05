@@ -13,7 +13,7 @@ from unittest.mock import patch
 from device_catalogue import gtin, load_targets, reconcile, sync_devices
 from device_offers import (check_identity, product_url, search_urls, verify_amazon,
                            verify_bestbuy, propose)
-from device_preview import preview_rows, run_preview
+from device_preview import preview_rows, run_preview, discovery_query
 
 TARGET=dict(handle='fixture-camera',title='Google Nest Cam Outdoor Battery – 2 Pack',upc='193575008264',
  category='Security Cameras',condition='New',condition_conflict=False,condition_source='fixture')
@@ -164,6 +164,29 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(preview_rows([held],[TARGET['handle']],no_fetch)[0]['status'],'HOLD')
         for handles in ([],['x']*4,[TARGET['handle']]*2):
             with self.assertRaises(ValueError):preview_rows([held],handles,no_fetch)
+
+    def test_name_discovery_keeps_configuration_and_condition_without_upc_only_search(self):
+        from urllib.parse import parse_qs, urlsplit
+        new_query=discovery_query(TARGET,'Amazon.ca')
+        self.assertIn('Google Nest Cam Outdoor Battery',new_query)
+        self.assertIn('2 Pack',new_query)
+        self.assertNotIn(TARGET['upc'],new_query)
+        self.assertNotIn('New',new_query)
+        for store,word in [('Amazon.ca','renewed'),('BestBuy.ca','refurbished')]:
+            query=discovery_query(dict(TARGET,title=TARGET['title']+' (Renewed)',condition='Refurbished'),store)
+            self.assertEqual(query.lower().count(word),1)
+        self.assertIn('open box',discovery_query(dict(TARGET,condition='Open Box'),'Amazon.ca'))
+        row=reconcile([TARGET],[variant()])[0];urls=[]
+        def fail(url):urls.append(url);raise ValueError('Fixture search failure')
+        result=preview_rows([row],[row['handle']],fail)[0]
+        self.assertEqual(len(urls),2)
+        self.assertEqual(len(result['checks']),2)
+        self.assertTrue(all(check['status']=='HOLD' for check in result['checks']))
+        for url in urls:
+            values=parse_qs(urlsplit(url).query)
+            query=next(iter(values.values()))[0]
+            self.assertIn('Google Nest Cam',query)
+            self.assertNotIn(TARGET['upc'],query)
 
     def test_two_store_failures_hold_instead_of_guessing_a_price(self):
         row=reconcile([TARGET],[variant()])[0]
