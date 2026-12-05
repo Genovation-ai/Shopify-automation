@@ -19,3 +19,5 @@ Existing iPhone catalogue sync, pricing rules, scheduler and application guard a
 Run `python3 test_device_preview.py` using the project's Python environment (Beautiful Soup and lxml are already listed in requirements). The tests use fake Shopify data and HTML only. They do not load credentials, call providers or write Shopify data.
 
 The installer also verifies reviewed source hashes, checks syntax, runs the device tests in a temporary folder, backs up the original dashboard, and refuses to overwrite pre-existing new files. It does not edit Railway variables, settings, existing catalogue files, URL mappings or prices.
+
+Evidence format compatibility: Amazon expanded primary detail tables and ASIN-bound buybox CAD/amount fields are recognized. Best Buy scalar and flat-list GTIN fields retain exact matching. Conflicting or missing UPC, condition, currency or offer evidence still holds the device; discovery and request budgets are unchanged. A US model with a different UPC is not substituted for a Canadian target.

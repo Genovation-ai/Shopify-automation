@@ -100,6 +100,28 @@ class DeviceTests(unittest.TestCase):
         h=amazon(upc='193575008158').replace('</body>','<aside>UPC:193575008264</aside></body>')
         with self.assertRaises(ValueError):verify_amazon(h,AMAZON,TARGET)
 
+    def test_expanded_amazon_details_and_asin_bound_currency(self):
+        h=amazon().replace('id="productDetails_detailBullets_sections1"','id="productDetails_expanderSectionTables"')
+        h=h.replace('<meta itemprop="priceCurrency" content="CAD">','')
+        fields=('<input name="items[0.base][asin]" value="B000000001">'
+                '<input name="items[0.base][customerVisiblePrice][currencyCode]" value="CAD">'
+                '<input name="items[0.base][customerVisiblePrice][amount]" value="100.00">')
+        h=h.replace('Buy new:',fields+'Buy new:')
+        self.assertEqual(verify_amazon(h,AMAZON,TARGET)['price_cad'],'100.00')
+        for bad in [h.replace('value="B000000001"','value="B000000002"'),
+                    h.replace('value="100.00"','value="99.00"'),
+                    h.replace('value="CAD"','value="USD"'),h.replace('Buy new:',''),
+                    h.replace('items[0.base][asin]','unrelatedAsin')]:
+            with self.assertRaises(ValueError):verify_amazon(bad,AMAZON,TARGET)
+
+    def test_bestbuy_list_gtin_keeps_exact_identity(self):
+        h=bb().replace('"gtin12": "'+TARGET['upc']+'"','"gtin12": ["'+TARGET['upc']+'"]')
+        self.assertEqual(verify_bestbuy(h,BESTBUY,TARGET)['upc'],TARGET['upc'])
+        for val in ('["193575007922"]','[]','[["'+TARGET['upc']+'"]]',
+                    '["'+TARGET['upc']+'", "193575007922"]'):
+            bad=h.replace('["'+TARGET['upc']+'"]',val)
+            with self.assertRaises(ValueError):verify_bestbuy(bad,BESTBUY,TARGET)
+
     def test_open_box_never_matches_used_like_new_or_new(self):
         t=dict(TARGET,condition='Open Box')
         self.assertEqual(verify_amazon(amazon(condition='Open Box'),AMAZON,t)['condition'],'Open Box')

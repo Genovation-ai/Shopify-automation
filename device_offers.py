@@ -89,7 +89,14 @@ def _gtins_from_pairs(roots):
 
 
 def _confirm_gtins(values,target):
-    if not values or {gtin(v) for v in values}!={gtin(target['upc'])}:raise ValueError('Primary product UPC is missing, ambiguous or does not match.')
+    flattened=[]
+    for value in values:
+        entries=value if isinstance(value,list) else [value]
+        if not entries:raise ValueError('Primary product UPC is missing, ambiguous or does not match.')
+        for entry in entries:
+            try:flattened.append(gtin(entry))
+            except (ValueError,TypeError):raise ValueError('Primary product UPC is missing, ambiguous or does not match.') from None
+    if not flattened or set(flattened)!={gtin(target['upc'])}:raise ValueError('Primary product UPC is missing, ambiguous or does not match.')
 
 
 def verify_amazon(html,url,target):
@@ -97,7 +104,7 @@ def verify_amazon(html,url,target):
     title_el=soup.select_one('#productTitle');canonical=soup.select_one('link[rel="canonical"]')
     if not title_el or not canonical or product_url(canonical.get('href',''),'Amazon.ca')!=url:raise ValueError('Primary Amazon identity or canonical URL is missing.')
     title=title_el.get_text(' ',strip=True);check_identity(title,target)
-    roots=soup.select('#productDetails_detailBullets_sections1, #productDetails_techSpec_section_1, #productDetails_techSpec_section_2, #detailBullets_feature_div')
+    roots=soup.select('#productDetails_detailBullets_sections1, #productDetails_techSpec_section_1, #productDetails_techSpec_section_2, #detailBullets_feature_div, #productDetails_expanderSectionTables')
     _confirm_gtins(_gtins_from_pairs(roots),target)
     buybox=soup.select_one('#desktop_buybox') or soup.select_one('#buybox')
     if buybox is None:raise ValueError('Primary Amazon buybox is missing.')
@@ -115,9 +122,19 @@ def verify_amazon(html,url,target):
     if not block.select('input[name="submit.add-to-cart"]:not([disabled]), #add-to-cart-button:not([disabled])'):raise ValueError('Primary Amazon offer has no enabled Add to Cart control.')
     currency={n.get('content','').upper() for n in soup.select('[itemprop="priceCurrency"]')}
     currency.update(n.get('value','').upper() for n in soup.select('input[name="currencyCode"]'))
-    if currency!={'CAD'} or re.search(r'USD|US\$',text):raise ValueError('Amazon offer currency is not explicitly CAD.')
     prices={money(n.get_text(strip=True)) for n in block.select('.a-price:not(.a-text-price) .a-offscreen')}
     if len(prices)!=1:raise ValueError('Amazon primary price is missing or ambiguous.')
+    # New buybox format binds currency and amount to the same primary ASIN.
+    fields={}
+    for name in ('asin','customerVisiblePrice][currencyCode','customerVisiblePrice][amount'):
+        fields[name]=[n.get('value','') for n in block.select('input') if n.get('name')=='items[0.base]['+name+']']
+    if any(fields.values()):
+        if any(len(v)!=1 for v in fields.values()) or fields['asin']!=[url.rsplit('/',1)[-1]]:
+            raise ValueError('Amazon primary currency evidence is not bound to its ASIN.')
+        if money(fields['customerVisiblePrice][amount'][0])!=next(iter(prices)):
+            raise ValueError('Amazon visible and primary form prices disagree.')
+        currency.add(fields['customerVisiblePrice][currencyCode'][0].upper())
+    if currency!={'CAD'} or re.search(r'USD|US\$',text):raise ValueError('Amazon offer currency is not explicitly CAD.')
     seller=re.search(r'(?im)^\s*(?:Sold by|Shipper / Seller)\s*[:\n]\s*([^\n]+)',text)
     if not seller:raise ValueError('Amazon offer seller is unconfirmed.')
     return dict(store='Amazon.ca',url=url,title=title,price_cad=f'{prices.pop():.2f}',seller=seller[1].strip(),condition=target['condition'],upc=target['upc'])
@@ -134,7 +151,7 @@ def verify_bestbuy(html,url,target):
     try:
         data=json.loads(nodes[0].string or nodes[0].get_text())
         if data.get('@type')!='Product' or str(data.get('sku'))!=web_code(url) or clean(data.get('name',''))!=clean(title):raise ValueError('Structured Best Buy identity mismatch.')
-        values=[data[k] for k in ('gtin','gtin12','gtin13','gtin14') if data.get(k)]
+        values=[data[k] for k in ('gtin','gtin12','gtin13','gtin14') if k in data]
         lines=[x.strip() for x in snap['specs_text'].splitlines() if x.strip()]
         for i,label in enumerate(lines[:-1]):
             if clean(label) in {'upc','ean','gtin'}:values.extend(re.findall(r'(?<!\d)\d{12,14}(?!\d)',lines[i+1]))
