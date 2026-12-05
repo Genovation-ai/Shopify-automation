@@ -1,0 +1,406 @@
+{
+  "version": 1,
+  "undercut_cad": "3.00",
+  "items": [
+    {
+      "handle": "google-nest-thermostat-charcoal-renewed",
+      "title": "Google Nest Thermostat \u2013 Charcoal (Renewed)",
+      "upc": "193575007687",
+      "category": "Thermostats",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 2
+    },
+    {
+      "handle": "google-nest-thermostat-snow-renewed",
+      "title": "Google Nest Thermostat \u2013 Snow (Renewed)",
+      "upc": "193575007656",
+      "category": "Thermostats",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 3
+    },
+    {
+      "handle": "google-nest-learning-thermostat-4th-gen-with-1-temperature-sensor-silver",
+      "title": "Google Nest Learning Thermostat (4th Gen) with 1 Temperature Sensor \u2013 Silver",
+      "upc": "193575038469",
+      "category": "Thermostats",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 4
+    },
+    {
+      "handle": "google-nest-learning-thermostat-4th-gen-with-1-temperature-sensor-gold",
+      "title": "Google Nest Learning Thermostat (4th Gen) with 1 Temperature Sensor \u2013 Gold",
+      "upc": "193575038483",
+      "category": "Thermostats",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 5
+    },
+    {
+      "handle": "google-nest-learning-thermostat-4th-gen-with-1-temperature-sensor-obsidian",
+      "title": "Google Nest Learning Thermostat (4th Gen) with 1 Temperature Sensor \u2013 Obsidian",
+      "upc": "193575038476",
+      "category": "Thermostats",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 6
+    },
+    {
+      "handle": "google-nest-learning-thermostat-1st-gen-silver",
+      "title": "Google Nest Learning Thermostat (1st Gen) \u2013 Silver",
+      "upc": "854448003860",
+      "category": "Thermostats",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 7
+    },
+    {
+      "handle": "google-tv-streamer-4k-open-box",
+      "title": "Google TV Streamer 4K (Open Box)",
+      "upc": "810037291254",
+      "category": "Streaming Devices",
+      "condition": "Open Box",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 8
+    },
+    {
+      "handle": "google-nest-doorbell-battery-snow",
+      "title": "Google Nest Doorbell (Battery) \u2013 Snow",
+      "upc": "193575008608",
+      "category": "Doorbells",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 9
+    },
+    {
+      "handle": "google-nest-doorbell-battery-ash",
+      "title": "Google Nest Doorbell (Battery) \u2013 Ash",
+      "upc": "193575032887",
+      "category": "Doorbells",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 10
+    },
+    {
+      "handle": "google-nest-doorbell-wired-2nd-gen-snow-renewed",
+      "title": "Google Nest Doorbell (Wired, 2nd Gen) \u2013 Snow (Renewed)",
+      "upc": "193575032511",
+      "category": "Doorbells",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 11
+    },
+    {
+      "handle": "google-nest-doorbell-wired-3rd-gen-snow",
+      "title": "Google Nest Doorbell (Wired, 3rd Gen) \u2013 Snow",
+      "upc": "840353926080",
+      "category": "Doorbells",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 12
+    },
+    {
+      "handle": "google-nest-doorbell-wired-3rd-gen-hazel",
+      "title": "Google Nest Doorbell (Wired, 3rd Gen) \u2013 Hazel",
+      "upc": "840353926103",
+      "category": "Doorbells",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 13
+    },
+    {
+      "handle": "google-nest-doorbell-wired-3rd-gen-linen",
+      "title": "Google Nest Doorbell (Wired, 3rd Gen) \u2013 Linen",
+      "upc": "840353926127",
+      "category": "Doorbells",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 14
+    },
+    {
+      "handle": "google-pixel-watch-5-41mm-obsidian-band-open-box",
+      "title": "Google Pixel Watch 5 41mm \u2013 Obsidian Band (Open Box)",
+      "upc": "840353962095",
+      "category": "Smartwatches",
+      "condition": "Open Box",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 15
+    },
+    {
+      "handle": "google-nest-cam-outdoor-or-indoor-battery",
+      "title": "Google Nest Cam (Outdoor or Indoor, Battery)",
+      "upc": "193575008158",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 16
+    },
+    {
+      "handle": "google-nest-cam-outdoor-or-indoor-battery-2-pack",
+      "title": "Google Nest Cam (Outdoor or Indoor, Battery) \u2013 2 Pack",
+      "upc": "193575008264",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 17
+    },
+    {
+      "handle": "google-nest-cam-outdoor-or-indoor-battery-3-pack",
+      "title": "Google Nest Cam (Outdoor or Indoor, Battery) \u2013 3 Pack",
+      "upc": "193575010847",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 18
+    },
+    {
+      "handle": "google-nest-cam-indoor-wired-snow",
+      "title": "Google Nest Cam Indoor (Wired) \u2013 Snow",
+      "upc": "193575029474",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 19
+    },
+    {
+      "handle": "google-nest-cam-outdoor-wired-2nd-gen",
+      "title": "Google Nest Cam Outdoor (Wired, 2nd Gen)",
+      "upc": "840353924956",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 20
+    },
+    {
+      "handle": "google-nest-cam-outdoor-wired-2nd-gen-2-pack",
+      "title": "Google Nest Cam Outdoor (Wired, 2nd Gen) \u2013 2 Pack",
+      "upc": "840353925021",
+      "category": "Security Cameras",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 21
+    },
+    {
+      "handle": "google-home-speaker-hazel",
+      "title": "Google Home Speaker \u2013 Hazel",
+      "upc": "840353926257",
+      "category": "Smart Speakers",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 22
+    },
+    {
+      "handle": "google-home-speaker-porcelain",
+      "title": "Google Home Speaker \u2013 Porcelain",
+      "upc": "840353926196",
+      "category": "Smart Speakers",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 23
+    },
+    {
+      "handle": "google-nest-x-yale-smart-lock",
+      "title": "Google Nest x Yale Smart Lock",
+      "upc": "081023078740",
+      "category": "Smart Locks",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 24
+    },
+    {
+      "handle": "google-pixel-watch-3-41mm-obsidian-band",
+      "title": "Google Pixel Watch 3 41mm \u2013 Obsidian Band",
+      "upc": "840353907621",
+      "category": "Smartwatches",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 25
+    },
+    {
+      "handle": "google-pixel-watch-3-45mm-polished-silver-case-porcelain-active-band",
+      "title": "Google Pixel Watch 3 45mm \u2013 Polished Silver Case, Porcelain Active Band",
+      "upc": "840353906990",
+      "category": "Smartwatches",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 26
+    },
+    {
+      "handle": "motorola-moto-g-stylus-2025-pantone-gibraltar-sea-256gb-open-box",
+      "title": "Motorola Moto G Stylus (2025) \u2013 Pantone Gibraltar Sea, 256GB (Open Box)",
+      "upc": "840023282768",
+      "category": "Smartphones",
+      "condition": "Open Box",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 27
+    },
+    {
+      "handle": "motorola-moto-g-play-2026-pantone-tapestry-64gb-open-box",
+      "title": "Motorola Moto G Play (2026) \u2013 Pantone Tapestry, 64GB (Open Box)",
+      "upc": "840493600413",
+      "category": "Smartphones",
+      "condition": "Open Box",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 28
+    },
+    {
+      "handle": "wd-my-book-high-capacity-desktop-hard-drive-8tb-brand-new",
+      "title": "WD My Book High-Capacity Desktop Hard Drive \u2013 8TB (Brand New)",
+      "upc": "718037850764",
+      "category": "External Hard Drives",
+      "condition": "New",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 29
+    },
+    {
+      "handle": "wd-my-passport-portable-hard-drive-4tb-brand-new",
+      "title": "WD My Passport Portable Hard Drive \u2013 4TB (Brand New)",
+      "upc": "718037901510",
+      "category": "External Hard Drives",
+      "condition": "New",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 30
+    },
+    {
+      "handle": "google-nest-power-connector-open-box",
+      "title": "Google Nest Power Connector (Open Box)",
+      "upc": "193575020150",
+      "category": "Smart Home Accessories",
+      "condition": "Open Box",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 31
+    },
+    {
+      "handle": "google-pixel-watch-3-41mm-polished-silver-case-porcelain-active-band",
+      "title": "Google Pixel Watch 3 41mm \u2013 Polished Silver Case, Porcelain Active Band",
+      "upc": "840353907560",
+      "category": "Smartwatches",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 32
+    },
+    {
+      "handle": "google-nest-temperature-sensor-2nd-gen-porcelain-renewed",
+      "title": "Google Nest Temperature Sensor (2nd Gen) \u2013 Porcelain (Renewed)",
+      "upc": "193575038704",
+      "category": "Smart Home Accessories",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 33
+    },
+    {
+      "handle": "google-nest-temperature-sensor-2nd-gen-porcelain-3-pack-renewed",
+      "title": "Google Nest Temperature Sensor (2nd Gen) \u2013 Porcelain, 3 Pack (Renewed)",
+      "upc": "193575038728",
+      "category": "Smart Home Accessories",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 34
+    },
+    {
+      "handle": "google-nest-protect-wired-120v-renewed",
+      "title": "Google Nest Protect (Wired, 120V) (Renewed)",
+      "upc": "854448003754",
+      "category": "Smoke & CO Alarms",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 35
+    },
+    {
+      "handle": "google-nest-thermostat-trim-kit-charcoal",
+      "title": "Google Nest Thermostat Trim Kit \u2013 Charcoal",
+      "upc": "193575007762",
+      "category": "Smart Home Accessories",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 36
+    },
+    {
+      "handle": "google-nest-thermostat-trim-kit-snow",
+      "title": "Google Nest Thermostat Trim Kit \u2013 Snow",
+      "upc": "193575007748",
+      "category": "Smart Home Accessories",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 37
+    },
+    {
+      "handle": "google-nest-temperature-sensor-for-3rd-gen-learning-thermostat-snow",
+      "title": "Google Nest Temperature Sensor for 3rd Gen Learning Thermostat \u2013 Snow",
+      "upc": "813917021378",
+      "category": "Smart Home Accessories",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 38
+    },
+    {
+      "handle": "google-wifi",
+      "title": "Google Wifi",
+      "upc": "193575025339",
+      "category": "Wi-Fi Routers",
+      "condition": "New",
+      "condition_source": "Shopify Google Shopping condition in supplied export",
+      "condition_conflict": false,
+      "source_row": 39
+    },
+    {
+      "handle": "google-nest-audio-charcoal",
+      "title": "Google Nest Audio \u2013 Charcoal Refurbished",
+      "upc": "193575006321",
+      "category": "Smart Speakers",
+      "condition": "Refurbished",
+      "condition_source": "Shopify product title",
+      "condition_conflict": true,
+      "source_row": 40
+    },
+    {
+      "handle": "google-nest-cam-weatherproof-cable-33-ft-for-nest-cam-battery-brand-new",
+      "title": "Google Nest Cam Weatherproof Cable \u2013 33 ft (for Nest Cam Battery) (Brand New)",
+      "upc": "193575008417",
+      "category": "Smart Home Accessories",
+      "condition": "New",
+      "condition_source": "Shopify product title",
+      "condition_conflict": false,
+      "source_row": 41
+    }
+  ]
+}

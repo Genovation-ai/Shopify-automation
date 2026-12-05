@@ -624,21 +624,23 @@ st.divider()
 
 # Navigation Tabs: 5 Simple Tabs in Store-Owner View; 6 Tabs (+ Technical Diagnostics) in Admin View
 if is_admin:
-    tab_overview, tab_products, tab_review, tab_rules, tab_automation, tab_history, tab_admin = st.tabs([
+    tab_overview, tab_products, tab_review, tab_rules, tab_devices, tab_automation, tab_history, tab_admin = st.tabs([
         "Overview",
         "Products",
         "Review",
         "Rules",
+        "Devices",
         "Automation",
         "History",
         "🛠️ Admin: URLs & Logs",
     ])
 else:
-    tab_overview, tab_products, tab_review, tab_rules, tab_automation, tab_history = st.tabs([
+    tab_overview, tab_products, tab_review, tab_rules, tab_devices, tab_automation, tab_history = st.tabs([
         "Overview",
         "Products",
         "Review",
         "Rules",
+        "Devices",
         "Automation",
         "History",
     ])
@@ -830,3 +832,8 @@ if is_admin:
         st.divider()
         st.subheader("🖥️ Full Execution Log Tail (`logs/run_*.log`)")
         st.code(log_info["raw_tail"] or "No log output available.", language="text")
+
+
+with tab_devices:
+    from device_ui import render_devices
+    render_devices(st, DATA_DIR)
