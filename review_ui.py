@@ -68,6 +68,16 @@ def render_review(st, folder):
         st.info("No accepted price changes in this preview.")
         return
     st.caption(f"{len(pending):,} proposed {'change' if len(pending) == 1 else 'changes'} · All amounts are CAD. Positive change means an increase; negative means a decrease.")
+    single_amazon = st.checkbox("Update only one Amazon Excellent variant", value=False,
+                                key="single_amazon_" + data["run_id"])
+    if single_amazon:
+        st.info("Select exactly one exact-colour Amazon Excellent offer. Other grades stay at their live prices; the grade gap is checked before applying.")
+        pending = [p for p in pending if p.get("condition") == "Excellent"
+                   and p.get("pricing_basis") == "EXACT_COLOUR"
+                   and p.get("source_variant_id") == p["variant_id"]]
+        if not pending:
+            st.info("This preview has no eligible single Amazon Excellent change.")
+            return
     select_all = st.checkbox("Select all changes in this preview", key="review_all_" + data["run_id"])
     rows = [dict(Select=select_all, Model=p["model"], Storage=p["storage"], Colour=p["color"],
                  Condition=p["condition"], Previous=p["current_shopify_price_cad"],
@@ -88,7 +98,10 @@ def render_review(st, folder):
         selections = [dict(variant_id=row["variant_id"], price=row["Proposed"]) for row in edited if row["Select"]]
         try:
             with st.spinner("Validating preview evidence, current Shopify prices and grade groups..."):
-                results = apply_review(folder, data["run_id"], selections)
+                if single_amazon:
+                    results = apply_review(folder, data["run_id"], selections, single_amazon=True)
+                else:
+                    results = apply_review(folder, data["run_id"], selections)
         except Exception as error:
             st.error(f"Application stopped: {error}")
             return

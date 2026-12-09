@@ -335,6 +335,90 @@ def prepare_selection(data, folder, selections):
     return selected, siblings
 
 
+
+def prepare_single_amazon(data, folder, selections):
+    """Validate only one exact-colour Amazon Excellent source; never relax full-group mode."""
+    if data["state"] != "COMPLETE":
+        raise ValueError("A completed, unused preview is required. Run a new preview.")
+    fresh(data["finished_at"])
+    if data["config_digest"] != config_digest(folder):
+        raise ValueError("Pricing settings changed. Run a new preview.")
+    if len(selections) != 1:
+        raise ValueError("Single Amazon mode requires exactly one Excellent variant.")
+    item = selections[0]
+    vid = item["variant_id"]
+    proposal = data["proposals"].get(vid)
+    if (not proposal or proposal.get("condition") != "Excellent"
+            or proposal.get("pricing_basis") != "EXACT_COLOUR"
+            or proposal.get("source_variant_id") != vid
+            or proposal.get("source_color") != proposal.get("color")
+            or data["reports"].get(vid, {}).get("status") != "PREVIEW"
+            or money(item["price"]) != money(proposal["proposed_price_cad"])):
+        raise ValueError("Select one unchanged, exact-colour Amazon Excellent proposal.")
+    offer = data["offers"].get(vid)
+    if not offer or offer.get("store") != "Amazon.ca" or offer.get("status") != "VERIFIED":
+        raise ValueError("A verified Amazon offer is required.")
+    targets = read_rows(Path(folder) / "competitor_searches.csv")
+    catalogue = {t["variant_id"]: t for t in targets}
+    if len(catalogue) != len(targets):
+        raise ValueError("Duplicate catalogue variant IDs.")
+    # Ignore unrelated held or stale sources; the selected source remains fully validated.
+    evidence = dict(data, proposals={vid: proposal}, offers={vid: offer})
+    recalculate(evidence, folder, catalogue)
+    return {vid: proposal}, catalogue
+
+
+def single_amazon_siblings(client, selected, catalogue, folder, after_update=False):
+    proposal = next(iter(selected.values()))
+    product = client.read_product_variants(proposal["product_id"])
+    if (not isinstance(product, dict) or product.get("id") != proposal["product_id"]
+            or product.get("title") != proposal["model"] or product.get("status") != "ACTIVE"):
+        raise ValueError("Shopify product identity changed. Run a new preview.")
+    peers = {}
+    for variant in product["variants"]:
+        options = {o["name"].casefold(): o["value"] for o in variant["selectedOptions"]}
+        if (options.get("size", options.get("storage")) != proposal["storage"]
+                or options.get("color", options.get("colour")) != proposal["color"]):
+            continue
+        grade = options.get("condition")
+        if grade not in ALL_CONDITIONS or variant["id"] in peers:
+            raise ValueError("Unknown or duplicate live grade; single update is blocked.")
+        vid = variant["id"]
+        current = money(variant["price"], zero=True)
+        row = dict(proposal, variant_id=vid, condition=grade,
+                   current_shopify_price_cad=str(current), proposed_price_cad=str(current))
+        if vid in selected:
+            validate_variant(dict(variant, product={k: product[k] for k in ("id", "title", "status")}),
+                             proposal, money(proposal["proposed_price_cad"] if after_update else proposal["current_shopify_price_cad"], zero=True))
+            row = dict(proposal)
+        peers[vid] = row
+    expected = {vid for vid, t in catalogue.items()
+                if target_identity(t)[:3] == identity(proposal)[:3]}
+    if set(peers) != expected or not set(selected).issubset(peers):
+        raise ValueError("Live grade membership differs from the catalogue. Sync and preview again.")
+    approved = approval_records(Path(folder))
+    pins_path = Path(folder) / "pinned_variants.json"
+    pins = json.loads(pins_path.read_text(encoding="utf-8-sig")) if pins_path.exists() else {}
+    if not isinstance(pins, dict):
+        raise ValueError("Invalid pin settings.")
+    for vid, row in peers.items():
+        if identity(row) != target_identity(catalogue[vid]) or vid in pins:
+            raise ValueError("A live grade identity differs or a sibling is pinned.")
+        if not is_approved(row, set(), approved):
+            raise ValueError("Variant identity is not approved by this catalogue run.")
+    ordered = sorted(peers.values(), key=lambda row: GRADE_ORDER[row["condition"]])
+    if len({r["condition"] for r in ordered}) != len(ordered):
+        raise ValueError("Duplicate live grades; single update is blocked.")
+    factor = load_step_factor(Path(folder) / "pricing_config.json")
+    for upper, lower in zip(ordered, ordered[1:]):
+        cap = money(upper["proposed_price_cad"])
+        for _ in range(GRADE_ORDER[lower["condition"]] - GRADE_ORDER[upper["condition"]]):
+            cap = q2(cap * factor)
+        if money(lower["proposed_price_cad"], zero=True) > cap:
+            raise ValueError("Single update would violate the grade gap against unchanged live prices. No prices changed.")
+    return peers
+
+
 def update_report(folder, results):
     path = Path(folder) / "catalogue_report.csv"
     rows = read_rows(path)
@@ -377,22 +461,34 @@ def append_audit(folder, run_id, proposal, status, reason=""):
         os.fsync(file.fileno())
 
 
-def apply_review(folder, run_id, selections, client=None, already_locked=False):
+def apply_review(folder, run_id, selections, client=None, already_locked=False, *, single_amazon=False):
+    if single_amazon and already_locked:
+        raise ValueError("Single Amazon mode is manual Review only.")
     folder = Path(folder)
     cycle_context = nullcontext() if already_locked else exclusive_run(folder / ".automation-run.lock")
     with cycle_context, nullcontext() if already_locked else exclusive_run(folder / ".repricer.lock"):
         data = read_snapshot(folder, run_id)
         if data["run_id"] != run_id:
             raise ValueError("A newer preview replaced this selection. Refresh Review.")
-        selected, siblings = prepare_selection(data, folder, selections)
+        if single_amazon:
+            selected, catalogue = prepare_single_amazon(data, folder, selections)
+        else:
+            selected, siblings = prepare_selection(data, folder, selections)
         if client is None:
             from review_shopify import ShopifyReviewClient
             client = ShopifyReviewClient()
         client.check_store()
+        if single_amazon:
+            siblings = single_amazon_siblings(client, selected, catalogue, folder)
+            data["application_mode"] = "SINGLE_AMAZON_EXCELLENT"
+            data["unchanged_grade_prices"] = {
+                vid: p["current_shopify_price_cad"] for vid, p in siblings.items() if vid not in selected}
         # All selected groups pass live identity/price preflight before any mutation.
         for proposal in siblings.values():
             validate_variant(client.read_variant(proposal["variant_id"]), proposal,
                              money(proposal["current_shopify_price_cad"], zero=True))
+            if single_amazon:
+                continue
             # Colour fallback must still refer to a real sibling of this product.
             group_offers = [o for o in data["offers"].values() if
                             (o["model"], o["storage"], o["condition"]) ==
@@ -432,6 +528,11 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
                         fresh(proposal["offer_checked_at"])
                         validate_variant(client.read_variant(proposal["variant_id"]), proposal,
                                          money(proposal["current_shopify_price_cad"], zero=True))
+                if single_amazon:
+                    # Re-enumerate membership and prices immediately before sending.
+                    current_peers = single_amazon_siblings(client, selected, catalogue, folder)
+                    if current_peers != siblings:
+                        raise ValueError("Live sibling prices changed during preflight.")
                 for proposal in proposals:
                     append_audit(folder, run_id, proposal, "UPDATE_UNCONFIRMED", "Update request is starting; do not retry blindly.")
                     data["results"][proposal["variant_id"]].update(status="UPDATE_UNCONFIRMED", reason="Update request is starting.")
@@ -449,6 +550,10 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False):
                     if proposal["product_id"] == product_id:
                         validate_variant(client.read_variant(proposal["variant_id"]), proposal,
                                          money(proposal["proposed_price_cad"]))
+                if single_amazon:
+                    after = single_amazon_siblings(client, selected, catalogue, folder, after_update=True)
+                    if after != siblings:
+                        raise ValueError("Unselected grade prices changed; inspect Shopify before retrying.")
                 for proposal in proposals:
                     append_audit(folder, run_id, proposal, "APPLIED_AND_VERIFIED")
                     data["results"][proposal["variant_id"]].update(status="APPLIED_AND_VERIFIED", reason="Reviewed preview applied; independently verified on Shopify.")

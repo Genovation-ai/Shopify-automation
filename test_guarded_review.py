@@ -46,6 +46,9 @@ class Client:
         value=deepcopy(self.live[vid])
         if self.mismatch and self.writes and value['selectedOptions'][-1]['value']=='Fair':value['price']='1.00'
         return value
+    def read_product_variants(self,pid):
+        values=[deepcopy(v) for v in self.live.values() if v['product']['id']==pid]
+        return dict(values[0]['product'],variants=values)
     def update_variants(self,pid,proposals):
         self.writes.append((pid,deepcopy(proposals)))
         if self.fail=='reject':raise guard.UpdateRejected('Fake Shopify user error')
@@ -239,13 +242,109 @@ class UI:
     def data_editor(self,rows,**kwargs):
         assert 'Proposed' in kwargs['disabled'] and 'variant_id' in kwargs['disabled']
         return [dict(row,Select=True) for row in rows]
-    def checkbox(self,*a,**kw):return self.confirmed
+    def checkbox(self,*a,**kw):return False if a[0]=="Update only one Amazon Excellent variant" else self.confirmed
     def form_submit_button(self,*a):return True
     def rerun(self):self.rerun_called=True
 called=[];review_ui.apply_review=lambda folder,run_id,selections:called.append((run_id,selections)) or [dict(variant_id=s['variant_id'],status='APPLIED_AND_VERIFIED',reason='fake') for s in selections]
 ui=UI(False);review_ui.render_review(ui,folder);assert ui.errors and not called
 ui=UI(True);review_ui.render_review(ui,folder);assert len(called)==1 and len(called[0][1])==4 and ui.rerun_called
 print('PASS: Review amounts are read-only and submitting without live confirmation never invokes application.')
+
+
+# Single-variant manual mode: all live siblings are read, only Excellent is written.
+exc_id='gid://shopify/ProductVariant/1'
+def single_case():
+    dest,data,choices,fake=case()
+    # Good/Fair are held; unrelated stale source evidence is deliberately ignored.
+    for vid in ('gid://shopify/ProductVariant/2','gid://shopify/ProductVariant/4'):
+        data['proposals'].pop(vid,None)
+        data['reports'][vid].update(status='HOLD',proposed_price_cad='')
+        data['offers'][vid].update(status='ERROR',checked_at='2000-01-01T00:00:00+00:00')
+    # Leave enough gap under the Excellent proposal, without modifying live values during apply.
+    for vid,price in [('2','250.00'),('3','275.00'),('4','230.00')]:
+        fake.live['gid://shopify/ProductVariant/'+vid]['price']=price
+    guard.save_snapshot(dest,data)
+    write_rows(dest/'catalogue_report.csv',list(data['reports'].values()),REPORT_FIELDS)
+    return dest,data,[dict(variant_id=exc_id,price=data['proposals'][exc_id]['proposed_price_cad'])],fake
+
+def single_rejected(label,mutate=lambda *args:None):
+    dest,data,choices,fake=single_case()
+    mutate(dest,data,choices,fake);guard.save_snapshot(dest,data)
+    try:
+        results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
+        assert results and all(r['status']=='HOLD' for r in results),label+' accepted'
+    except (ValueError,KeyError):pass
+    assert not fake.writes,label+' mutated Shopify'
+    print('PASS: single Amazon',label,'blocked before mutation.')
+
+single_rejected('multiple selections',lambda p,d,c,f:c.append(dict(c[0])))
+single_rejected('held selection',lambda p,d,c,f:d['reports'][exc_id].update(status='HOLD'))
+single_rejected('edited amount',lambda p,d,c,f:c[0].update(price='1.00'))
+single_rejected('stale Amazon offer',lambda p,d,c,f:d['offers'][exc_id].update(checked_at='2000-01-01T00:00:00+00:00'))
+single_rejected('wrong selected Shopify price',lambda p,d,c,f:f.live[exc_id].update(price='1.00'))
+single_rejected('grade gap violation',lambda p,d,c,f:f.live['gid://shopify/ProductVariant/3'].update(price='283.00'))
+single_rejected('pinned held sibling',lambda p,d,c,f:(p/'pinned_variants.json').write_text(json.dumps({'gid://shopify/ProductVariant/2':{}})))
+single_rejected('colour fallback',lambda p,d,c,f:d['proposals'][exc_id].update(pricing_basis='OTHER_COLOUR'))
+single_rejected('wrong currency',lambda p,d,c,f:setattr(f,'currency','USD'))
+single_rejected('changed settings',lambda p,d,c,f:(p/'pricing_config.json').write_text(json.dumps(dict(undercut_cad=4,step_down_pct=5))))
+single_rejected('unapproved identity',lambda p,d,c,f:(p/'approved_targets.json').unlink())
+single_rejected('duplicate live grade',lambda p,d,c,f:f.live['gid://shopify/ProductVariant/2']['selectedOptions'][-1].update(value='Very Good'))
+single_rejected('missing live sibling',lambda p,d,c,f:f.live.pop('gid://shopify/ProductVariant/2'))
+def extra_live(p,d,c,f):
+    v=deepcopy(f.live[exc_id]);v['id']='gid://shopify/ProductVariant/99';f.live[v['id']]=v
+single_rejected('unsynced live sibling',extra_live)
+
+dest,data,choices,fake=single_case();before=deepcopy(fake.live)
+results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
+assert len(fake.writes)==1 and len(fake.writes[0][1])==1
+assert results[0]['status']=='APPLIED_AND_VERIFIED'
+assert all(v==fake.live[k] for k,v in before.items() if k!=exc_id)
+assert guard.read_snapshot(dest)['application_mode']=='SINGLE_AMAZON_EXCELLENT'
+assert sum(r['status']=='HOLD' for r in read_rows(dest/'catalogue_report.csv'))==2
+try:guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
+except ValueError:pass
+else:raise AssertionError('Single mode replay permitted')
+assert len(fake.writes)==1
+print('PASS: one Amazon variant written/read back; held siblings unchanged; replay blocked.')
+
+for failure in ('timeout','reject','sibling_change'):
+    dest,data,choices,fake=single_case()
+    if failure=='sibling_change':
+        original=fake.update_variants
+        def changed(pid,proposals):
+            returned=original(pid,proposals)
+            fake.live['gid://shopify/ProductVariant/2']['price']='249.99'
+            return returned
+        fake.update_variants=changed
+    else:fake.fail=failure
+    results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
+    assert results[0]['status']==('REJECTED' if failure=='reject' else 'UPDATE_UNCONFIRMED')
+    assert guard.read_snapshot(dest)['state']=='BLOCKED'
+    print('PASS: single Amazon',failure,'does not claim successful verification.')
+
+# Simulate a concurrent price change between initial and final product enumeration.
+def race(p,d,c,f):
+    original=f.read_product_variants;calls=[0]
+    def read(pid):
+        calls[0]+=1
+        if calls[0]==2:f.live['gid://shopify/ProductVariant/2']['price']='249.99'
+        return original(pid)
+    f.read_product_variants=read
+single_rejected('sibling change during preflight',race)
+
+# Confirm the UI cannot submit a held/lower grade in single mode.
+class SingleUI(UI):
+    def checkbox(self,*a,**kw):
+        if a[0]=='Update only one Amazon Excellent variant':return True
+        return self.confirmed
+called.clear()
+def capture_single(folder,run_id,selections,**kwargs):
+    called.append((selections,kwargs));return []
+review_ui.apply_review=capture_single
+ui=SingleUI(True);review_ui.render_review(ui,folder)
+assert len(called)==1 and len(called[0][0])==1 and called[0][1]=={'single_amazon':True}
+assert called[0][0][0]['variant_id']==exc_id
+print('PASS: single Amazon UI filters to Excellent and explicitly requests manual mode.')
 
 # Check transport request semantics using fake HTTP objects, with no real requests module.
 sys.modules.pop('review_shopify',None)
@@ -272,5 +371,18 @@ try:transport.ShopifyReviewClient().update_variants('p',[dict(variant_id='v',pro
 except guard.UpdateRejected:pass
 else:raise AssertionError('Shopify user error ignored')
 print('PASS: transport disables partial product updates and rejects GraphQL errors or missing confirmations.')
+# Bounded complete product enumeration, with no HTTP.
+client=transport.ShopifyReviewClient()
+responses=iter([
+    {'product':dict(id='p',title='iPhone 12',status='ACTIVE',variants={'nodes':[{'id':'a'}],'pageInfo':{'hasNextPage':True,'endCursor':'next'}})},
+    {'product':dict(id='p',title='iPhone 12',status='ACTIVE',variants={'nodes':[{'id':'b'}],'pageInfo':{'hasNextPage':False,'endCursor':'end'}})},
+])
+client.api=lambda *a:next(responses)
+assert [v['id'] for v in client.read_product_variants('p')['variants']]==['a','b']
+client.api=lambda *a:{'product':dict(id='p',title='iPhone 12',status='ACTIVE',variants={'nodes':[],'pageInfo':{'hasNextPage':True,'endCursor':'next'}})}
+try:client.read_product_variants('p')
+except ValueError:pass
+else:raise AssertionError('Stalled pagination accepted')
+print('PASS: product pagination collects all pages and fails closed on incomplete enumeration.')
 print('ALL TESTS OFFLINE: no credentials, scraping or real Shopify access were used.')
 fixture.cleanup()

@@ -10,6 +10,15 @@ QUERY = """query ReviewVariant($id: ID!) {
     selectedOptions { name value }
   }
 }"""
+PRODUCT_QUERY = """query ReviewProductGrades($id: ID!, $after: String) {
+  product(id: $id) {
+    id title status
+    variants(first: 250, after: $after) {
+      nodes { id price selectedOptions { name value } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}"""
 MUTATION = """mutation ApplyReviewedPrices($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
   productVariantsBulkUpdate(productId: $productId, variants: $variants, allowPartialUpdates: false) {
     productVariants { id price }
@@ -47,6 +56,36 @@ class ShopifyReviewClient:
 
     def read_variant(self, vid):
         return self.api(QUERY, {"id": vid}).get("productVariant")
+
+    def read_product_variants(self, product_id):
+        variants = []
+        cursor = None
+        seen = set()
+        identity = None
+        for _ in range(10):
+            product = self.api(PRODUCT_QUERY, {"id": product_id, "after": cursor}).get("product")
+            if not isinstance(product, dict):
+                raise ValueError("Shopify product is missing.")
+            current = {k: product[k] for k in ("id", "title", "status")}
+            if identity is not None and current != identity:
+                raise ValueError("Product identity changed during pagination.")
+            identity = current
+            connection = product["variants"]
+            nodes = connection["nodes"]
+            if not isinstance(nodes, list):
+                raise ValueError("Invalid product variant page.")
+            for variant in nodes:
+                if variant["id"] in seen:
+                    raise ValueError("Duplicate Shopify variant page.")
+                seen.add(variant["id"])
+            variants.extend(nodes)
+            info = connection["pageInfo"]
+            if info["hasNextPage"] is False:
+                return dict(identity, variants=variants)
+            if info["hasNextPage"] is not True or not nodes or not info["endCursor"] or info["endCursor"] == cursor:
+                raise ValueError("Incomplete Shopify variant pagination.")
+            cursor = info["endCursor"]
+        raise ValueError("Product pagination limit reached; no update started.")
 
     def update_variants(self, product_id, proposals):
         payload = self.api(MUTATION, dict(productId=product_id, variants=[
