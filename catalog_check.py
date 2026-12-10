@@ -75,9 +75,9 @@ for line_number, row in enumerate(rows, start=2):
 
     expected_source = {
         "excellent": "Amazon.ca",
-        "very good": "DERIVED_MIDPOINT",
-        "good": "Amazon.ca",
-        "fair": "Amazon.ca",
+        "very good": "DERIVED_EXCELLENT",
+        "good": "DERIVED_EXCELLENT",
+        "fair": "DERIVED_EXCELLENT",
     }.get(row.get("condition", "").strip().casefold())
 
     if expected_source is None:

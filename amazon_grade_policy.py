@@ -5,7 +5,7 @@ import re
 
 from agent_support import fresh
 
-POLICY = 'AMAZON_THREE_GRADES_V1'
+POLICY = 'AMAZON_EXCELLENT_ANCHOR_V1'
 LABELS = {'Excellent': 'Refurbished - Excellent', 'Good': 'Refurbished - Good', 'Fair': 'Refurbished - Acceptable'}
 GRADES = ('Excellent', 'Very Good', 'Good', 'Fair')
 
@@ -33,7 +33,7 @@ def valid_offer(target, offer, started_at):
     return True
 
 def build_group(targets, offers, variants, undercut, factor, started_at, prepared_at):
-    """Excellent is mandatory. Missing lower offers use the fresh Excellent anchor plus caps."""
+    """Excellent is mandatory. All lower grades are calculated from the fresh Excellent anchor."""
     by_grade = {t['condition']:t for t in targets}
     if len(by_grade)!=len(targets) or not set(by_grade).issubset(GRADES):
         raise ValueError('Duplicate or unsupported grades in catalogue group.')
@@ -42,7 +42,7 @@ def build_group(targets, offers, variants, undercut, factor, started_at, prepare
     if not (Decimal('0') <= undercut <= Decimal('50') and Decimal('0') < factor < Decimal('1')):
         raise ValueError('Invalid pricing rules.')
     verified={}
-    for grade in ('Excellent','Good','Fair'):
+    for grade in ('Excellent',):
         t=by_grade.get(grade)
         if t and valid_offer(t,offers.get(t['variant_id']),started_at):
             verified[grade]=offers[t['variant_id']]
@@ -54,16 +54,9 @@ def build_group(targets, offers, variants, undercut, factor, started_at, prepare
         return [], reports
     exc_offer=verified['Excellent']; exc=money(exc_offer['price_cad'])-undercut
     if exc<=0:raise ValueError('Excellent offer is below the configured undercut.')
-    good_cap=q(q(exc*factor)*factor)
-    good_direct=money(verified['Good']['price_cad'])-undercut if 'Good' in verified else None
-    if good_direct is not None and good_direct<=0:raise ValueError('Good offer is below the configured undercut.')
-    good=min(good_direct,good_cap) if good_direct is not None else good_cap
-    good_capped=good_direct is None or good_direct>good_cap
-    vg=q(exc*factor) if good_capped else min(q((exc+good)/2),q(exc*factor))
-    fair_base=q(q(q(exc*factor)*factor)*factor)
-    fair_direct=money(verified['Fair']['price_cad'])-undercut if 'Fair' in verified else None
-    if fair_direct is not None and fair_direct<=0:raise ValueError('Acceptable offer is below the configured undercut.')
-    fair=min(fair_direct if fair_direct is not None else fair_base,q(good*factor))
+    vg=q(exc*factor)
+    good=q(vg*factor)
+    fair=q(good*factor)
     values={'Excellent':exc,'Very Good':vg,'Good':good,'Fair':fair}
     proposals=[];reports=[];product_ids=set()
     for grade in GRADES:
@@ -79,18 +72,11 @@ def build_group(targets, offers, variants, undercut, factor, started_at, prepare
         direct=verified.get(grade)
         if grade=='Excellent':
             basis='EXACT_COLOUR';reason='Amazon-verified Excellent offer minus undercut.';sources=[exc_offer]
-        elif grade=='Very Good':
-            basis='AMAZON_DERIVED_VERY_GOOD';reason='Calculated Very Good: midpoint of Excellent/Good, capped below Excellent.';sources=[exc_offer]+([verified['Good']] if 'Good' in verified else [])
-        elif direct is None:
-            basis='AMAZON_FALLBACK_EXCELLENT'
-            failed=offers.get(vid,{})
-            reason='Calculated fallback from current-run Excellent with grade protection. Amazon '+LABELS[grade]+' unverified: '+failed.get('reason',failed.get('status','not found'))
-            sources=[exc_offer]+([verified['Good']] if grade=='Fair' and 'Good' in verified else [])
-        elif price!=money(direct['price_cad'])-undercut:
-            basis='AMAZON_GRADE_CAPPED';reason='Amazon-verified '+LABELS[grade]+' offer minus undercut, capped to preserve grade gaps.'
-            sources=[exc_offer,direct]+([verified['Good']] if grade=='Fair' and 'Good' in verified else [])
         else:
-            basis='EXACT_COLOUR';reason='Amazon-verified '+LABELS[grade]+' offer minus undercut.';sources=[direct]
+            basis='AMAZON_DERIVED_EXCELLENT'
+            tier=GRADES.index(grade)
+            reason=f'Calculated from verified current-run Excellent: {tier} successive grade reductions at {(1-factor)*100:g}% per grade. No direct {grade} offer searched.'
+            sources=[exc_offer]
         source_ids=list(dict.fromkeys(o['shopify_variant_id'] for o in sources))
         urls=list(dict.fromkeys(o['source_url'] for o in sources))
         checked=min([exc_offer['checked_at']]+[o['checked_at'] for o in sources],key=datetime.fromisoformat)

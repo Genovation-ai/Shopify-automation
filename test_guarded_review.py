@@ -64,7 +64,7 @@ def build(folder,apply=False):
     targets=[];live={}
     for i,grade in enumerate(GRADES,1):
         vid=f'gid://shopify/ProductVariant/{i}'
-        targets.append(dict(variant_id=vid,product_title='iPhone 12',storage='64GB',color='Black',condition=grade,competitor_source='Amazon.ca' if grade=='Excellent' else 'Amazon.ca'))
+        targets.append(dict(variant_id=vid,product_title='iPhone 12',storage='64GB',color='Black',condition=grade,competitor_source='Amazon.ca' if grade=='Excellent' else 'DERIVED_EXCELLENT'))
         live[vid]=dict(id=vid,price=CURRENT[grade],product=dict(id='gid://shopify/Product/1',title='iPhone 12',status='ACTIVE'),selectedOptions=[dict(name='Size',value='64GB'),dict(name='Color',value='Black'),dict(name='Condition',value=grade)])
     write_rows(folder/'competitor_searches.csv',targets,list(targets[0]))
     def offers_for(group):
@@ -94,7 +94,7 @@ def build(folder,apply=False):
     return data,selections,client
 
 folder=fixture_root/'base';base,selected,client=build(folder)
-assert len(base['proposals'])==4 and len(base['offers'])==3 and base['state']=='COMPLETE'
+assert len(base['proposals'])==4 and len(base['offers'])==1 and base['state']=='COMPLETE'
 assert {p['condition']:p['proposed_price_cad'] for p in base['proposals'].values()}=={'Excellent':'294.99','Good':'266.23','Very Good':'280.24','Fair':'252.92'}
 print('PASS: real patched orchestration captures all four grades and raw sources across CSV overwrites.')
 assert '--apply' not in str(client.writes)
@@ -170,11 +170,11 @@ print('PASS: scheduled --apply validates a complete preview and uses one guarded
 saved_offers=OFFERS.copy()
 OFFERS.update(Good='253.00',Fair='200.00')
 uncapped_data,uncapped_selection,uncapped_client=build(fixture_root/'uncapped')
-assert {p['condition']:p['proposed_price_cad'] for p in uncapped_data['proposals'].values()}=={'Excellent':'294.99','Good':'250.00','Very Good':'272.50','Fair':'197.00'}
+assert {p['condition']:p['proposed_price_cad'] for p in uncapped_data['proposals'].values()}=={'Excellent':'294.99','Good':'266.23','Very Good':'280.24','Fair':'252.92'}
 guard.apply_review(fixture_root/'uncapped',uncapped_data['run_id'],uncapped_selection,client=uncapped_client)
 assert len(uncapped_client.writes)==1
 OFFERS.clear();OFFERS.update(saved_offers)
-print('PASS: uncapped competitor prices and a rounded Very Good midpoint validate against source evidence.')
+print('PASS: lower-grade market prices cannot affect Excellent-only calculations.')
 old_fair=CURRENT['Fair'];CURRENT['Fair']='252.92'
 unchanged_data,unchanged_selection,unchanged_client=build(fixture_root/'unchanged')
 assert len(unchanged_selection)==3
@@ -247,22 +247,25 @@ print('PASS: Review amounts are read-only and submitting without live confirmati
 
 
 # New Amazon-only policy integration checks, with zero actual scraper/network calls.
+SCRAPER_CALLS.clear()
 OFFER_STATUS.update(Good='HOLD',Fair='ERROR')
 fallback_dir=fixture_root/'amazon_fallback'
 fallback_data,fallback_selection,fallback_client=build(fallback_dir)
 assert len(fallback_data['proposals'])==4
+assert SCRAPER_CALLS==['Excellent','Excellent']
+assert len(fallback_data['offers'])==1
 assert {p['condition']:p['proposed_price_cad'] for p in fallback_data['proposals'].values()}=={'Excellent':'294.99','Very Good':'280.24','Good':'266.23','Fair':'252.92'}
-assert all(r['verified_count']==0 and 'Calculated fallback' in r['reason'] for r in fallback_data['reports'].values() if r['condition'] in ('Good','Fair'))
+assert all(r['verified_count']==0 and 'Calculated from verified current-run Excellent' in r['reason'] for r in fallback_data['reports'].values() if r['condition'] in ('Good','Fair'))
 results=guard.apply_review(fallback_dir,fallback_data['run_id'],fallback_selection,client=fallback_client)
 assert all(r['status']=='APPLIED_AND_VERIFIED' for r in results)
-print('PASS: missing/failed Good and Acceptable use fresh Excellent fallback, clearly labelled, then guarded Apply succeeds.')
+print('PASS: calculated lower grades are labelled and guarded Apply succeeds without lower-grade fetches.')
 OFFER_STATUS.clear();OFFER_STATUS['Fair']='NO_MATCH'
 saved_good=OFFERS['Good'];OFFERS['Good']='253.00'
 fd,fs,fc=build(fixture_root/'amazon_one_missing')
-assert next(p['proposed_price_cad'] for p in fd['proposals'].values() if p['condition']=='Fair')=='237.50'
-assert next(p['pricing_basis'] for p in fd['proposals'].values() if p['condition']=='Good')=='EXACT_COLOUR'
+assert next(p['proposed_price_cad'] for p in fd['proposals'].values() if p['condition']=='Fair')=='252.92'
+assert next(p['pricing_basis'] for p in fd['proposals'].values() if p['condition']=='Good')=='AMAZON_DERIVED_EXCELLENT'
 guard.apply_review(fixture_root/'amazon_one_missing',fd['run_id'],fs,client=fc)
-print('PASS: verified low Good price is retained; missing Acceptable fallback is capped below Good.')
+print('PASS: lower-grade offer changes are ignored by the Excellent-only workflow.')
 OFFERS['Good']=saved_good;OFFER_STATUS.clear();OFFER_STATUS['Excellent']='HOLD'
 SCRAPER_CALLS.clear()
 hd,hs,hc=build(fixture_root/'amazon_no_anchor')
@@ -294,18 +297,36 @@ except ValueError:pass
 else:raise AssertionError('Single demo bypass accepted')
 assert not fake.writes
 print('PASS: new Amazon grade policy requires full-group Review even in legacy single-demo mode.')
-# Earlier-policy previews are invalidated even when the numeric settings are unchanged.
-dest,data,choices,fake=case();data['config_digest']=__import__('hashlib').sha256((dest/'pricing_config.json').read_bytes()).hexdigest();guard.save_snapshot(dest,data)
+# Previous three-grade previews cannot be applied after migration.
+dest,data,choices,fake=case()
+data['pricing_policy']='AMAZON_THREE_GRADES_V1'
+data['config_digest']=__import__('hashlib').sha256(b'AMAZON_THREE_GRADES_V1\0'+(dest/'pricing_config.json').read_bytes()).hexdigest()
+guard.save_snapshot(dest,data)
 try:guard.apply_review(dest,data['run_id'],choices,client=fake)
 except ValueError:pass
 else:raise AssertionError('Earlier policy snapshot accepted')
 assert not fake.writes
-print('PASS: old-policy saved previews require a fresh preview under the new policy.')
+print('PASS: old three-grade saved previews require a fresh Excellent-only preview.')
 # Public iPhone orchestration imports no Best Buy scraper and never invokes it.
 assert not any(isinstance(n,(ast.Import,ast.ImportFrom)) and ('bestbuy_auto' in ast.unparse(n)) for n in ast.walk(ast.parse(patched)))
 main=next(n for n in ast.parse(patched).body if isinstance(n,ast.FunctionDef) and n.name=='_main_unlocked')
 assert 'run_bestbuy' not in ast.unparse(main)
 print('PASS: public iPhone workflow has no Best Buy scraper import or call.')
+
+# All-model scheduler scope preserves pin exclusions.
+import automation_store
+scope_dir=fixture_root/'scope';scope_dir.mkdir()
+scope_rows=[]
+for i,(model,size,colour) in enumerate([('iPhone 12','64GB','Black'),('iPhone 13','256GB','Red'),('iPhone 14','128GB','Blue')]):
+    for j,grade in enumerate(GRADES):
+        scope_rows.append(dict(variant_id=f'gid://shopify/ProductVariant/{100+i*4+j}',product_title=model,storage=size,color=colour,condition=grade,competitor_source='Amazon.ca' if grade=='Excellent' else 'DERIVED_EXCELLENT'))
+write_rows(scope_dir/'competitor_searches.csv',scope_rows,list(scope_rows[0]))
+cfg=dict(all_models=True,models=[],storage=[],colors=[])
+assert len(automation_store.selected_groups(scope_dir,cfg))==3
+(scope_dir/'pinned_variants.json').write_text(json.dumps({scope_rows[0]['variant_id']:True}))
+assert len(automation_store.selected_groups(scope_dir,cfg))==2
+cfg['storage']=['256GB'];assert len(automation_store.selected_groups(scope_dir,cfg))==1
+print('PASS: full-catalogue schedule scope spans models, sizes and colours and excludes pinned groups.')
 
 # Check transport request semantics using fake HTTP objects, with no real requests module.
 sys.modules.pop('review_shopify',None)

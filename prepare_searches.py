@@ -26,6 +26,9 @@ for line_number, row in enumerate(checked.rows, start=2):
         f"{'Acceptable' if row['condition'] == 'Fair' else row['condition']} unlocked"
     )
 
+    if row["competitor_source"] == "DERIVED_EXCELLENT":
+        search_query = ""
+
     prepared.append({
         **row,
         "search_query": search_query,
@@ -51,8 +54,8 @@ amazon_rows = [
 ]
 
 print(f"\nSaved {len(prepared)} entries to {file_path.name}")
-print(f"Amazon Excellent/Good/Acceptable targets: {len(amazon_rows)}")
+print(f"Amazon Excellent search targets: {len(amazon_rows)}")
 bestbuy_rows = [row for row in prepared if row["competitor_source"] == "BestBuy.ca"]
-derived_rows = [row for row in prepared if row["competitor_source"] == "DERIVED_MIDPOINT"]
+derived_rows = [row for row in prepared if row["competitor_source"] == "DERIVED_EXCELLENT"]
 print(f"Best Buy searches: {len(bestbuy_rows)}")
-print(f"Derived Very Good prices (no direct search): {len(derived_rows)}")
+print(f"Calculated lower-grade prices (no direct search): {len(derived_rows)}")

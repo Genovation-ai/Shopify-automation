@@ -1,4 +1,4 @@
-"""Non-interactive twice-daily orchestrator for Amazon.ca Excellent/Good/Acceptable + protected grade fallbacks -> Shopify."""
+"""Non-interactive twice-daily orchestrator for Amazon.ca Excellent anchor + calculated lower grades -> Shopify."""
 import argparse
 import json
 import subprocess
@@ -140,6 +140,8 @@ def _main_unlocked():
             grades = {t["condition"]: t for t in group}
             if len(grades) != len(group):
                 raise ValueError("Duplicate catalogue grades.")
+            if set(grades) != {"Excellent", "Very Good", "Good", "Fair"}:
+                raise ValueError("Incomplete grade group; prices unchanged.")
             # A pinned sibling blocks this whole group before any scraper requests.
             if any(t["variant_id"] in pinned_ids for t in all_targets
                    if (t["product_title"], t["storage"], t["color"]) == key):
@@ -153,13 +155,6 @@ def _main_unlocked():
                 offers[excellent["variant_id"]] = records[0]
                 anchor_ok = valid_offer(excellent, records[0], data["started_at"])
             if anchor_ok:
-                for grade in ("Good", "Fair"):
-                    target = grades.get(grade)
-                    if target:
-                        records = run_amazon([dict(target, competitor_source="Amazon.ca")])
-                        if len(records) != 1 or records[0]["shopify_variant_id"] != target["variant_id"]:
-                            raise ValueError("Amazon returned an unexpected target set.")
-                        offers[target["variant_id"]] = records[0]
                 for target in group:
                     variants[target["variant_id"]] = read_variant(target["variant_id"])
             proposals, reports = build_group(group, offers, variants, undercut, factor,

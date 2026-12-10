@@ -9,9 +9,10 @@ from decimal import Decimal
 from pathlib import Path
 
 SOURCE_CONDITIONS = {
-    "Amazon.ca": {"Excellent", "Good", "Fair"},
+    "Amazon.ca": {"Excellent"},
     "BestBuy.ca": {"Good", "Fair"},
     "DERIVED_MIDPOINT": {"Very Good"},
+    "DERIVED_EXCELLENT": {"Very Good", "Good", "Fair"},
 }
 ALL_CONDITIONS = {"Excellent", "Very Good", "Good", "Fair"}
 

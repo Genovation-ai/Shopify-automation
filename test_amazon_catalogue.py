@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as d:
   runpy.run_path(str(ROOT/'prepare_searches.py'))
  rows=list(csv.DictReader((folder/'competitor_searches.csv').open(encoding='utf-8-sig')))
  assert len(calls)==1 and len(rows)==4
- assert {r['condition']:r['competitor_source'] for r in rows}=={'Excellent':'Amazon.ca','Very Good':'DERIVED_MIDPOINT','Good':'Amazon.ca','Fair':'Amazon.ca'}
- assert 'Acceptable' in next(r['search_query'] for r in rows if r['condition']=='Fair')
- assert 'Good' in next(r['search_query'] for r in rows if r['condition']=='Good')
- print('PASS: read-only catalogue sync routes three grades to Amazon; Fair discovery searches Acceptable; no Best Buy assignments.')
+ assert {r['condition']:r['competitor_source'] for r in rows}=={'Excellent':'Amazon.ca','Very Good':'DERIVED_EXCELLENT','Good':'DERIVED_EXCELLENT','Fair':'DERIVED_EXCELLENT'}
+ assert all(not r['search_query'] for r in rows if r['condition']!='Excellent')
+ assert 'Excellent' in next(r['search_query'] for r in rows if r['condition']=='Excellent')
+ print('PASS: catalogue sync routes only Excellent to Amazon; all three lower grades have no search query.')

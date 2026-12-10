@@ -79,10 +79,8 @@ try:
             cond_norm = condition.casefold()
             if cond_norm == "excellent":
                 source = "Amazon.ca"
-            elif cond_norm in ("good", "fair"):
-                source = "Amazon.ca"
-            elif cond_norm == "very good":
-                source = "DERIVED_MIDPOINT"
+            elif cond_norm in ("very good", "good", "fair"):
+                source = "DERIVED_EXCELLENT"
             else:
                 source = "REVIEW"
 

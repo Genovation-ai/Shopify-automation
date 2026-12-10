@@ -767,7 +767,7 @@ with tab_rules:
             max_value=50.0,
             value=float(pricing_cfg["undercut_cad"]),
             step=0.50,
-            help="Subtracted from verified Amazon.ca Excellent, Good and Acceptable offers.",
+            help="Subtracted from the verified Amazon.ca Excellent offer only.",
         )
         new_step_pct = st.slider(
             "Minimum Grade Step-Down (%)",
@@ -781,10 +781,10 @@ with tab_rules:
         st.markdown(
             "**How the Grade Hierarchy Works:**\n"
             "1. **Excellent** is anchored to the verified matching Amazon.ca Renewed Excellent offer minus your undercut.\n"
-            "2. **Very Good** is priced at the midpoint `(Excellent + Good) / 2` — or capped at "
-            f"**-{new_step_pct:.1f}% below Excellent** if Amazon Good is capped or unavailable.\n"
-            f"3. **Good** matches Amazon Good and **Fair** matches Amazon Acceptable, minus your undercut. Missing offers use the fresh Excellent anchor. Prices are capped at "
-            f"**-{new_step_pct:.1f}% per tier** so a lower condition grade is never priced higher than a better grade."
+            f"2. **Very Good** is calculated **{new_step_pct:.1f}% below Excellent**.\n"
+            f"3. **Good** is calculated **{new_step_pct:.1f}% below Very Good**.\n"
+            f"4. **Fair** is calculated **{new_step_pct:.1f}% below Good**. No Good or Acceptable searches are made. "
+            "If Excellent cannot be verified, the group stays unchanged and is reported as HOLD."
         )
 
         if st.button("💾 Save Pricing Rules", type="primary"):
@@ -792,7 +792,7 @@ with tab_rules:
             st.success(f"Saved rules: -${new_undercut:.2f} CAD undercut and -{new_step_pct:.1f}% step-down per grade.")
 
     with r_col2:
-        st.markdown("#### Calculated Fallback Example (Before You Save)")
+        st.markdown("#### Calculated Grade Example (Before You Save)")
         sample_comp = st.number_input("Sample Amazon 'Excellent' Competitor Price ($ CAD)", value=500.00, step=10.0)
         factor = (100.0 - new_step_pct) / 100.0
         ex_exc = round(sample_comp - new_undercut, 2)

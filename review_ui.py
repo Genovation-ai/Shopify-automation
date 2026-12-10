@@ -74,7 +74,7 @@ def render_review(st, folder):
         single_amazon = st.checkbox("Update only one Amazon Excellent variant", value=False,
                                     key="single_amazon_" + data["run_id"])
     else:
-        st.info("Amazon grade pricing: review all changed conditions together. Calculated fallbacks are labelled; a missing Excellent anchor keeps the group unchanged.")
+        st.info("Amazon grade pricing: review all changed conditions together. Lower grades are calculated from verified Excellent; a missing Excellent anchor keeps the group unchanged.")
     if single_amazon:
         st.info("Select exactly one exact-colour Amazon Excellent offer. Other grades stay at their live prices; the grade gap is checked before applying.")
         pending = [p for p in pending if p.get("condition") == "Excellent"
