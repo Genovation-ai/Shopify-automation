@@ -80,7 +80,7 @@ try:
             if cond_norm == "excellent":
                 source = "Amazon.ca"
             elif cond_norm in ("good", "fair"):
-                source = "BestBuy.ca"
+                source = "Amazon.ca"
             elif cond_norm == "very good":
                 source = "DERIVED_MIDPOINT"
             else:

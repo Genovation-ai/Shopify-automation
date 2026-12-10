@@ -33,6 +33,8 @@ NOW=datetime.now(timezone.utc).isoformat(timespec='seconds')
 GRADES=['Excellent','Good','Very Good','Fair']
 CURRENT={'Excellent':'311.99','Good':'254.00','Very Good':'283.00','Fair':'241.30'}
 OFFERS={'Excellent':'297.99','Good':'279.99','Fair':'289.99'}
+OFFER_STATUS={}
+SCRAPER_CALLS=[]
 
 def base_proposal(target,variant,offer):
     price=Decimal(offer['price_cad'])-3;current=Decimal(variant['price']);change=price-current
@@ -62,11 +64,12 @@ def build(folder,apply=False):
     targets=[];live={}
     for i,grade in enumerate(GRADES,1):
         vid=f'gid://shopify/ProductVariant/{i}'
-        targets.append(dict(variant_id=vid,product_title='iPhone 12',storage='64GB',color='Black',condition=grade,competitor_source='Amazon.ca' if grade=='Excellent' else 'BestBuy.ca'))
+        targets.append(dict(variant_id=vid,product_title='iPhone 12',storage='64GB',color='Black',condition=grade,competitor_source='Amazon.ca' if grade=='Excellent' else 'Amazon.ca'))
         live[vid]=dict(id=vid,price=CURRENT[grade],product=dict(id='gid://shopify/Product/1',title='iPhone 12',status='ACTIVE'),selectedOptions=[dict(name='Size',value='64GB'),dict(name='Color',value='Black'),dict(name='Condition',value=grade)])
     write_rows(folder/'competitor_searches.csv',targets,list(targets[0]))
     def offers_for(group):
-        return [dict(checked_at=NOW,shopify_variant_id=t['variant_id'],model=t['product_title'],storage=t['storage'],color=t['color'],condition=t['condition'],store=t['competitor_source'],product_title='Verified listing',price_cad=OFFERS[t['condition']],seller='Verified Seller',source_url='https://www.amazon.ca/dp/B08PP5MSVB' if t['condition']=='Excellent' else 'https://www.bestbuy.ca/en-ca/product/verified-phone/17079223',status='VERIFIED',reason='') for t in group]
+        SCRAPER_CALLS.extend(t["condition"] for t in group)
+        return [dict(checked_at=datetime.now(timezone.utc).isoformat(),shopify_variant_id=t['variant_id'],model=t['product_title'],storage=t['storage'],color=t['color'],condition=t['condition'],store=t['competitor_source'],product_title='Verified listing',price_cad=OFFERS[t['condition']],seller='Verified Seller',source_url='https://www.amazon.ca/dp/B08PP5MSVB',amazon_condition={'Excellent':'Refurbished - Excellent','Good':'Refurbished - Good','Fair':'Refurbished - Acceptable'}[t['condition']],status=OFFER_STATUS.get(t['condition'],'VERIFIED'),reason='Synthetic missing/failed offer' if t['condition'] in OFFER_STATUS else '') for t in group]
     def fake_run(cmd,**kwargs):
         name=Path(cmd[2]).name
         if name=='batch_proposals.py':
@@ -79,7 +82,7 @@ def build(folder,apply=False):
             write_rows(folder/'batch_update_results.csv',[dict(variant_id=p['variant_id'],status='ALREADY_CORRECT' if p['action']=='NO CHANGE' else 'PREVIEW',reason='') for p in proposals],['variant_id','status','reason'])
         else:raise AssertionError(name)
         return types.SimpleNamespace(returncode=0)
-    ns=dict(folder=folder,CODE_DIR=folder,STEP_FACTOR=Decimal('.95'),datetime=datetime,Decimal=Decimal,ROUND_HALF_UP=ROUND_HALF_UP,read_rows=read_rows,write_rows=write_rows,REPORT_FIELDS=REPORT_FIELDS,PROPOSAL_FIELDS=fields,OFFER_FIELDS=list(offers_for([targets[0]])[0]),approve_targets=approve_targets,report_rows=report_rows,run_amazon=offers_for,run_bestbuy=offers_for,read_variant=lambda vid:deepcopy(live[vid]),validate_identity=lambda *args:None,subprocess=types.SimpleNamespace(run=fake_run),sys=sys,json=json,argparse=__import__('argparse'),__doc__='Test runner')
+    ns=dict(Path=Path,folder=folder,CODE_DIR=folder,STEP_FACTOR=Decimal('.95'),datetime=datetime,Decimal=Decimal,ROUND_HALF_UP=ROUND_HALF_UP,read_rows=read_rows,write_rows=write_rows,REPORT_FIELDS=REPORT_FIELDS,PROPOSAL_FIELDS=fields,OFFER_FIELDS=list(offers_for([targets[0]])[0]),approve_targets=approve_targets,report_rows=report_rows,run_amazon=offers_for,run_bestbuy=offers_for,read_variant=lambda vid:deepcopy(live[vid]),validate_identity=lambda *args:None,subprocess=types.SimpleNamespace(run=fake_run),sys=sys,json=json,argparse=__import__('argparse'),__doc__='Test runner')
     exec(compile(ast.Module(body=definitions,type_ignores=[]),'scheduled-functions','exec'),ns)
     argv=sys.argv;sys.argv=['scheduled_run.py','--skip-catalog-refresh','--approve-all']+(['--apply'] if apply else [])
     client=Client(live)
@@ -156,6 +159,8 @@ for mode,status in [('reject','REJECTED'),('timeout','UPDATE_UNCONFIRMED'),('mis
     assert len(fake.writes)==1
     print('PASS:',mode,'does not claim verification and cannot be retried from the same snapshot.')
 
+# Mock fetches must timestamp each request, even when the suite-start clock is old.
+NOW=(datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()
 # The public scheduled --apply entry uses the same guard after building its preview.
 _,_,auto=build(fixture_root/'auto',apply=True)
 assert len(auto.writes)==1 and len(auto.writes[0][1])==4
@@ -178,17 +183,6 @@ assert len(unchanged_client.writes)==1 and len(unchanged_client.writes[0][1])==3
 CURRENT['Fair']=old_fair
 print('PASS: an unchanged condition stays in grade validation without needing a mutation.')
 
-# Confirm a successful no-match fallback recalculates correctly from the older anchor evidence.
-dest,data,choices,fake=case()
-fair_id='gid://shopify/ProductVariant/4'
-data['offers'][fair_id].update(status='NO_MATCH',price_cad='',source_url='',seller='',product_title='')
-proposal=data['proposals'][fair_id]
-proposal.update(source_url=data['proposals']['gid://shopify/ProductVariant/2']['source_url'],source_variant_id='gid://shopify/ProductVariant/2',capped='1')
-guard.save_snapshot(dest,data)
-guard.apply_review(dest,data['run_id'],choices,client=fake)
-assert len(fake.writes)==1
-print('PASS: eligible Fair fallback keeps its anchor provenance and grade cap.')
-
 # Simulate two products: the first verifies, then a timeout leaves only the second unconfirmed.
 dest,data,choices,fake=case()
 new_targets=read_rows(dest/'competitor_searches.csv')
@@ -198,10 +192,10 @@ for old_id,old_p in list(data['proposals'].items()):
     p['source_variant_id']=p['source_variant_id'].replace('ProductVariant/','ProductVariant/X')
     for number in ('1','2','3','4'):p['source_variant_id']=p['source_variant_id'].replace('ProductVariant/X'+number,'ProductVariant/'+number+'0')
     data['proposals'][new_id]=p
-    row=deepcopy(data['reports'][old_id]);row.update(variant_id=new_id,model='iPhone 13');data['reports'][new_id]=row
+    row=deepcopy(data['reports'][old_id]);row.update(variant_id=new_id,model='iPhone 13',source_variant_id=p['source_variant_id']);data['reports'][new_id]=row
     if old_id in data['offers']:
         offer=deepcopy(data['offers'][old_id]);offer.update(shopify_variant_id=new_id,model='iPhone 13');data['offers'][new_id]=offer
-    target=dict(variant_id=new_id,product_title='iPhone 13',storage='64GB',color='Black',condition=p['condition'],competitor_source='Amazon.ca' if p['condition']=='Excellent' else 'BestBuy.ca');new_targets.append(target)
+    target=dict(variant_id=new_id,product_title='iPhone 13',storage='64GB',color='Black',condition=p['condition'],competitor_source='Amazon.ca' if p['condition']=='Excellent' else 'Amazon.ca');new_targets.append(target)
     new_approvals.append(dict(variant_id=new_id,model='iPhone 13',storage='64GB',color='Black',condition=p['condition']))
     value=deepcopy(fake.live[old_id]);value.update(id=new_id);value['product'].update(id='gid://shopify/Product/2',title='iPhone 13');fake.live[new_id]=value
     choices.append(dict(variant_id=new_id,price=p['proposed_price_cad']))
@@ -251,100 +245,67 @@ ui=UI(True);review_ui.render_review(ui,folder);assert len(called)==1 and len(cal
 print('PASS: Review amounts are read-only and submitting without live confirmation never invokes application.')
 
 
-# Single-variant manual mode: all live siblings are read, only Excellent is written.
-exc_id='gid://shopify/ProductVariant/1'
-def single_case():
-    dest,data,choices,fake=case()
-    # Good/Fair are held; unrelated stale source evidence is deliberately ignored.
-    for vid in ('gid://shopify/ProductVariant/2','gid://shopify/ProductVariant/4'):
-        data['proposals'].pop(vid,None)
-        data['reports'][vid].update(status='HOLD',proposed_price_cad='')
-        data['offers'][vid].update(status='ERROR',checked_at='2000-01-01T00:00:00+00:00')
-    # Leave enough gap under the Excellent proposal, without modifying live values during apply.
-    for vid,price in [('2','250.00'),('3','275.00'),('4','230.00')]:
-        fake.live['gid://shopify/ProductVariant/'+vid]['price']=price
-    guard.save_snapshot(dest,data)
-    write_rows(dest/'catalogue_report.csv',list(data['reports'].values()),REPORT_FIELDS)
-    return dest,data,[dict(variant_id=exc_id,price=data['proposals'][exc_id]['proposed_price_cad'])],fake
 
-def single_rejected(label,mutate=lambda *args:None):
-    dest,data,choices,fake=single_case()
-    mutate(dest,data,choices,fake);guard.save_snapshot(dest,data)
-    try:
-        results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
-        assert results and all(r['status']=='HOLD' for r in results),label+' accepted'
-    except (ValueError,KeyError):pass
-    assert not fake.writes,label+' mutated Shopify'
-    print('PASS: single Amazon',label,'blocked before mutation.')
-
-single_rejected('multiple selections',lambda p,d,c,f:c.append(dict(c[0])))
-single_rejected('held selection',lambda p,d,c,f:d['reports'][exc_id].update(status='HOLD'))
-single_rejected('edited amount',lambda p,d,c,f:c[0].update(price='1.00'))
-single_rejected('stale Amazon offer',lambda p,d,c,f:d['offers'][exc_id].update(checked_at='2000-01-01T00:00:00+00:00'))
-single_rejected('wrong selected Shopify price',lambda p,d,c,f:f.live[exc_id].update(price='1.00'))
-single_rejected('grade gap violation',lambda p,d,c,f:f.live['gid://shopify/ProductVariant/3'].update(price='283.00'))
-single_rejected('pinned held sibling',lambda p,d,c,f:(p/'pinned_variants.json').write_text(json.dumps({'gid://shopify/ProductVariant/2':{}})))
-single_rejected('colour fallback',lambda p,d,c,f:d['proposals'][exc_id].update(pricing_basis='OTHER_COLOUR'))
-single_rejected('wrong currency',lambda p,d,c,f:setattr(f,'currency','USD'))
-single_rejected('changed settings',lambda p,d,c,f:(p/'pricing_config.json').write_text(json.dumps(dict(undercut_cad=4,step_down_pct=5))))
-single_rejected('unapproved identity',lambda p,d,c,f:(p/'approved_targets.json').unlink())
-single_rejected('duplicate live grade',lambda p,d,c,f:f.live['gid://shopify/ProductVariant/2']['selectedOptions'][-1].update(value='Very Good'))
-single_rejected('missing live sibling',lambda p,d,c,f:f.live.pop('gid://shopify/ProductVariant/2'))
-def extra_live(p,d,c,f):
-    v=deepcopy(f.live[exc_id]);v['id']='gid://shopify/ProductVariant/99';f.live[v['id']]=v
-single_rejected('unsynced live sibling',extra_live)
-
-dest,data,choices,fake=single_case();before=deepcopy(fake.live)
-results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
-assert len(fake.writes)==1 and len(fake.writes[0][1])==1
-assert results[0]['status']=='APPLIED_AND_VERIFIED'
-assert all(v==fake.live[k] for k,v in before.items() if k!=exc_id)
-assert guard.read_snapshot(dest)['application_mode']=='SINGLE_AMAZON_EXCELLENT'
-assert sum(r['status']=='HOLD' for r in read_rows(dest/'catalogue_report.csv'))==2
-try:guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
+# New Amazon-only policy integration checks, with zero actual scraper/network calls.
+OFFER_STATUS.update(Good='HOLD',Fair='ERROR')
+fallback_dir=fixture_root/'amazon_fallback'
+fallback_data,fallback_selection,fallback_client=build(fallback_dir)
+assert len(fallback_data['proposals'])==4
+assert {p['condition']:p['proposed_price_cad'] for p in fallback_data['proposals'].values()}=={'Excellent':'294.99','Very Good':'280.24','Good':'266.23','Fair':'252.92'}
+assert all(r['verified_count']==0 and 'Calculated fallback' in r['reason'] for r in fallback_data['reports'].values() if r['condition'] in ('Good','Fair'))
+results=guard.apply_review(fallback_dir,fallback_data['run_id'],fallback_selection,client=fallback_client)
+assert all(r['status']=='APPLIED_AND_VERIFIED' for r in results)
+print('PASS: missing/failed Good and Acceptable use fresh Excellent fallback, clearly labelled, then guarded Apply succeeds.')
+OFFER_STATUS.clear();OFFER_STATUS['Fair']='NO_MATCH'
+saved_good=OFFERS['Good'];OFFERS['Good']='253.00'
+fd,fs,fc=build(fixture_root/'amazon_one_missing')
+assert next(p['proposed_price_cad'] for p in fd['proposals'].values() if p['condition']=='Fair')=='237.50'
+assert next(p['pricing_basis'] for p in fd['proposals'].values() if p['condition']=='Good')=='EXACT_COLOUR'
+guard.apply_review(fixture_root/'amazon_one_missing',fd['run_id'],fs,client=fc)
+print('PASS: verified low Good price is retained; missing Acceptable fallback is capped below Good.')
+OFFERS['Good']=saved_good;OFFER_STATUS.clear();OFFER_STATUS['Excellent']='HOLD'
+SCRAPER_CALLS.clear()
+hd,hs,hc=build(fixture_root/'amazon_no_anchor')
+# Fixture setup asks for fields once; actual orchestration makes only the Excellent request.
+assert SCRAPER_CALLS==['Excellent','Excellent']
+assert not hd['proposals'] and len(hd['reports'])==4 and all(r['status']=='HOLD' and 'Price unchanged' in r['reason'] for r in hd['reports'].values())
+assert not hc.writes
+try:guard.apply_review(fixture_root/'amazon_no_anchor',hd['run_id'],[],client=hc)
 except ValueError:pass
-else:raise AssertionError('Single mode replay permitted')
-assert len(fake.writes)==1
-print('PASS: one Amazon variant written/read back; held siblings unchanged; replay blocked.')
-
-for failure in ('timeout','reject','sibling_change'):
-    dest,data,choices,fake=single_case()
-    if failure=='sibling_change':
-        original=fake.update_variants
-        def changed(pid,proposals):
-            returned=original(pid,proposals)
-            fake.live['gid://shopify/ProductVariant/2']['price']='249.99'
-            return returned
-        fake.update_variants=changed
-    else:fake.fail=failure
-    results=guard.apply_review(dest,data['run_id'],choices,client=fake,single_amazon=True)
-    assert results[0]['status']==('REJECTED' if failure=='reject' else 'UPDATE_UNCONFIRMED')
-    assert guard.read_snapshot(dest)['state']=='BLOCKED'
-    print('PASS: single Amazon',failure,'does not claim successful verification.')
-
-# Simulate a concurrent price change between initial and final product enumeration.
-def race(p,d,c,f):
-    original=f.read_product_variants;calls=[0]
-    def read(pid):
-        calls[0]+=1
-        if calls[0]==2:f.live['gid://shopify/ProductVariant/2']['price']='249.99'
-        return original(pid)
-    f.read_product_variants=read
-single_rejected('sibling change during preflight',race)
-
-# Confirm the UI cannot submit a held/lower grade in single mode.
-class SingleUI(UI):
-    def checkbox(self,*a,**kw):
-        if a[0]=='Update only one Amazon Excellent variant':return True
-        return self.confirmed
-called.clear()
-def capture_single(folder,run_id,selections,**kwargs):
-    called.append((selections,kwargs));return []
-review_ui.apply_review=capture_single
-ui=SingleUI(True);review_ui.render_review(ui,folder)
-assert len(called)==1 and len(called[0][0])==1 and called[0][1]=={'single_amazon':True}
-assert called[0][0][0]['variant_id']==exc_id
-print('PASS: single Amazon UI filters to Excellent and explicitly requests manual mode.')
+else:raise AssertionError('Missing Excellent allowed application')
+print('PASS: missing Excellent holds the entire group and skips Good/Acceptable fetches.')
+OFFER_STATUS.clear()
+# Failed anchor retries on the next run, with no old snapshot used as a price source.
+rd,rs,rc=build(fixture_root/'amazon_recovered')
+assert len(rd['proposals'])==4 and not rc.writes
+print('PASS: a later run independently retries and recovers after an Excellent HOLD.')
+# New-policy fallback metadata and exact colour must survive independent recalculation.
+dest,data,choices,fake=case()
+first=next(iter(data['proposals']));data['proposals'][first]['source_color']='Blue';guard.save_snapshot(dest,data)
+try:guard.apply_review(dest,data['run_id'],choices,client=fake)
+except ValueError:pass
+else:raise AssertionError('Cross-colour source accepted')
+assert not fake.writes
+print('PASS: cross-colour/tampered source provenance cannot be applied.')
+# The manual single demo cannot bypass group approval in the new policy.
+dest,data,choices,fake=case()
+try:guard.apply_review(dest,data['run_id'],choices[:1],client=fake,single_amazon=True)
+except ValueError:pass
+else:raise AssertionError('Single demo bypass accepted')
+assert not fake.writes
+print('PASS: new Amazon grade policy requires full-group Review even in legacy single-demo mode.')
+# Earlier-policy previews are invalidated even when the numeric settings are unchanged.
+dest,data,choices,fake=case();data['config_digest']=__import__('hashlib').sha256((dest/'pricing_config.json').read_bytes()).hexdigest();guard.save_snapshot(dest,data)
+try:guard.apply_review(dest,data['run_id'],choices,client=fake)
+except ValueError:pass
+else:raise AssertionError('Earlier policy snapshot accepted')
+assert not fake.writes
+print('PASS: old-policy saved previews require a fresh preview under the new policy.')
+# Public iPhone orchestration imports no Best Buy scraper and never invokes it.
+assert not any(isinstance(n,(ast.Import,ast.ImportFrom)) and ('bestbuy_auto' in ast.unparse(n)) for n in ast.walk(ast.parse(patched)))
+main=next(n for n in ast.parse(patched).body if isinstance(n,ast.FunctionDef) and n.name=='_main_unlocked')
+assert 'run_bestbuy' not in ast.unparse(main)
+print('PASS: public iPhone workflow has no Best Buy scraper import or call.')
 
 # Check transport request semantics using fake HTTP objects, with no real requests module.
 sys.modules.pop('review_shopify',None)

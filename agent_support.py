@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 SOURCE_CONDITIONS = {
-    "Amazon.ca": {"Excellent"},
+    "Amazon.ca": {"Excellent", "Good", "Fair"},
     "BestBuy.ca": {"Good", "Fair"},
     "DERIVED_MIDPOINT": {"Very Good"},
 }
@@ -31,6 +31,7 @@ SEARCH_MODEL_ALIASES = {
     "iPhone 12, Blue, 64GB, Very Good Condition": "iPhone 12",
     "iPhone 13 Pro, Graphite, 128GB, Very Good Condition": "iPhone 13 Pro",
     "iPhone 13,Starlight , 128GB, Good Condition": "iPhone 13",
+    "iPhone 13,Starlight , 128GB, Very Good Condition": "iPhone 13",
     "iPhone XR, Black, 64GB, Good Condition": "iPhone XR",
 }
 

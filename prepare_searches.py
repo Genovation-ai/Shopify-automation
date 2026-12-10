@@ -23,7 +23,7 @@ for line_number, row in enumerate(checked.rows, start=2):
     search_query = (
         f"refurbished {clean_model} "
         f"{row['storage']} {row['color']} "
-        f"{row['condition']} unlocked"
+        f"{'Acceptable' if row['condition'] == 'Fair' else row['condition']} unlocked"
     )
 
     prepared.append({
@@ -51,7 +51,7 @@ amazon_rows = [
 ]
 
 print(f"\nSaved {len(prepared)} entries to {file_path.name}")
-print(f"Amazon Excellent searches: {len(amazon_rows)}")
+print(f"Amazon Excellent/Good/Acceptable targets: {len(amazon_rows)}")
 bestbuy_rows = [row for row in prepared if row["competitor_source"] == "BestBuy.ca"]
 derived_rows = [row for row in prepared if row["competitor_source"] == "DERIVED_MIDPOINT"]
 print(f"Best Buy searches: {len(bestbuy_rows)}")

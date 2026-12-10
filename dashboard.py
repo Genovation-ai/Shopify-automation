@@ -744,7 +744,7 @@ with tab_review:
     col_act1, col_act2 = st.columns([1.3, 1])
     with col_act1:
         st.subheader(f"Step 2: Issues Requiring Attention ({attention_cnt:,} variants)")
-        st.caption(f"Mutually exclusive breakdown: **{hold_cnt:,} Holds** (missing anchor grade) and **{unmatched_cnt:,} Unmatched** (no Amazon/BestBuy listing found).")
+        st.caption(f"Mutually exclusive breakdown: **{hold_cnt:,} Holds** (missing anchor grade) and **{unmatched_cnt:,} Unmatched** (no verified Amazon anchor found).")
         if not df_report_full.empty:
             issue_cols = ["model", "storage", "color", "condition", "status", "reason"] + (["variant_id"] if is_admin else [])
             df_issues = df_report_full[~df_report_full["status"].isin(["APPLIED_AND_VERIFIED", "ALREADY_CORRECT", "PREVIEW", "NOT_APPLIED", "NOT_PROCESSED"])][issue_cols]
@@ -767,7 +767,7 @@ with tab_rules:
             max_value=50.0,
             value=float(pricing_cfg["undercut_cad"]),
             step=0.50,
-            help="Subtracted from verified Amazon.ca (Excellent) and BestBuy.ca (Good/Fair) offers.",
+            help="Subtracted from verified Amazon.ca Excellent, Good and Acceptable offers.",
         )
         new_step_pct = st.slider(
             "Minimum Grade Step-Down (%)",
@@ -780,10 +780,10 @@ with tab_rules:
 
         st.markdown(
             "**How the Grade Hierarchy Works:**\n"
-            "1. **Excellent** is anchored to the lowest verified Amazon.ca Renewed offer minus your undercut.\n"
+            "1. **Excellent** is anchored to the verified matching Amazon.ca Renewed Excellent offer minus your undercut.\n"
             "2. **Very Good** is priced at the midpoint `(Excellent + Good) / 2` — or capped at "
-            f"**-{new_step_pct:.1f}% below Excellent** if Best Buy's Good price is inverted or unavailable.\n"
-            f"3. **Good** and **Fair** match BestBuy.ca minus your undercut, but are automatically capped at "
+            f"**-{new_step_pct:.1f}% below Excellent** if Amazon Good is capped or unavailable.\n"
+            f"3. **Good** matches Amazon Good and **Fair** matches Amazon Acceptable, minus your undercut. Missing offers use the fresh Excellent anchor. Prices are capped at "
             f"**-{new_step_pct:.1f}% per tier** so a lower condition grade is never priced higher than a better grade."
         )
 
@@ -792,7 +792,7 @@ with tab_rules:
             st.success(f"Saved rules: -${new_undercut:.2f} CAD undercut and -{new_step_pct:.1f}% step-down per grade.")
 
     with r_col2:
-        st.markdown("#### Live Example Preview (Before You Save)")
+        st.markdown("#### Calculated Fallback Example (Before You Save)")
         sample_comp = st.number_input("Sample Amazon 'Excellent' Competitor Price ($ CAD)", value=500.00, step=10.0)
         factor = (100.0 - new_step_pct) / 100.0
         ex_exc = round(sample_comp - new_undercut, 2)
@@ -803,8 +803,8 @@ with tab_rules:
         preview_df = pd.DataFrame([
             {"Condition Grade": "1. Excellent", "Formula Applied": f"Amazon (${sample_comp:.2f}) - ${new_undercut:.2f}", "Resulting Shopify Price": f"${ex_exc:.2f} CAD"},
             {"Condition Grade": "2. Very Good", "Formula Applied": f"-{new_step_pct:.1f}% below Excellent", "Resulting Shopify Price": f"${ex_vg:.2f} CAD"},
-            {"Condition Grade": "3. Good (Capped)", "Formula Applied": f"-{new_step_pct:.1f}% below Very Good", "Resulting Shopify Price": f"${ex_good:.2f} CAD"},
-            {"Condition Grade": "4. Fair (Capped)", "Formula Applied": f"-{new_step_pct:.1f}% below Good", "Resulting Shopify Price": f"${ex_fair:.2f} CAD"},
+            {"Condition Grade": "3. Good (Fallback)", "Formula Applied": f"-{new_step_pct:.1f}% below Very Good", "Resulting Shopify Price": f"${ex_good:.2f} CAD"},
+            {"Condition Grade": "4. Fair (Fallback)", "Formula Applied": f"-{new_step_pct:.1f}% below Good", "Resulting Shopify Price": f"${ex_fair:.2f} CAD"},
         ])
         st.table(preview_df)
 

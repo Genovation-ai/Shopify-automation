@@ -68,8 +68,13 @@ def render_review(st, folder):
         st.info("No accepted price changes in this preview.")
         return
     st.caption(f"{len(pending):,} proposed {'change' if len(pending) == 1 else 'changes'} · All amounts are CAD. Positive change means an increase; negative means a decrease.")
-    single_amazon = st.checkbox("Update only one Amazon Excellent variant", value=False,
-                                key="single_amazon_" + data["run_id"])
+    from amazon_grade_policy import POLICY
+    single_amazon = False
+    if data.get("pricing_policy") != POLICY:
+        single_amazon = st.checkbox("Update only one Amazon Excellent variant", value=False,
+                                    key="single_amazon_" + data["run_id"])
+    else:
+        st.info("Amazon grade pricing: review all changed conditions together. Calculated fallbacks are labelled; a missing Excellent anchor keeps the group unchanged.")
     if single_amazon:
         st.info("Select exactly one exact-colour Amazon Excellent offer. Other grades stay at their live prices; the grade gap is checked before applying.")
         pending = [p for p in pending if p.get("condition") == "Excellent"

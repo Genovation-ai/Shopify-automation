@@ -91,7 +91,8 @@ def config_digest(folder):
     path = Path(folder) / "pricing_config.json"
     load_undercut(path)
     load_step_factor(path)
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    from amazon_grade_policy import POLICY
+    return hashlib.sha256(POLICY.encode() + b"\0" + path.read_bytes()).hexdigest()
 
 
 def begin_preview(folder):
@@ -157,6 +158,9 @@ def target_identity(row):
 
 def recalculate(data, folder, catalogue):
     """Rebuild expected amounts from saved raw offers, never from derived competitor fields."""
+    from amazon_grade_policy import POLICY
+    if data.get("pricing_policy") == POLICY:
+        return recalculate_amazon(data, folder, catalogue)
     undercut = load_undercut(Path(folder) / "pricing_config.json")
     factor = load_step_factor(Path(folder) / "pricing_config.json")
     offers = data["offers"]
@@ -261,6 +265,46 @@ def recalculate(data, folder, catalogue):
     return calculated
 
 
+
+def recalculate_amazon(data, folder, catalogue):
+    from amazon_grade_policy import build_group
+    groups = defaultdict(list)
+    for vid, proposal in data["proposals"].items():
+        target = catalogue.get(vid)
+        if target is None or proposal["variant_id"] != vid or identity(proposal) != target_identity(target):
+            raise ValueError("Proposal identity changed. Run a new preview.")
+        groups[identity(proposal)[:3]].append(target)
+    for key, group in groups.items():
+        # All currently existing sibling grades must be represented by this preview.
+        expected = {vid for vid,t in catalogue.items() if target_identity(t)[:3] == key}
+        if expected != {t["variant_id"] for t in group}:
+            raise ValueError("Amazon group preview is incomplete.")
+        variants = {}
+        for target in group:
+            vid = target["variant_id"]; p = data["proposals"][vid]
+            fresh(p["offer_checked_at"])
+            variants[vid] = dict(id=vid, price=p["current_shopify_price_cad"],
+                product=dict(id=p["product_id"], title=p["model"], status="ACTIVE"),
+                selectedOptions=[dict(name="Size",value=p["storage"]),dict(name="Color",value=p["color"]),dict(name="Condition",value=p["condition"])])
+        rebuilt, reports = build_group(group, data["offers"], variants,
+            load_undercut(Path(folder)/"pricing_config.json"), load_step_factor(Path(folder)/"pricing_config.json"),
+            data["started_at"], next(iter(data["proposals"].values()))["prepared_at"])
+        canonical={p["variant_id"]:p for p in rebuilt}
+        canonical_reports={r["variant_id"]:r for r in reports}
+        if set(canonical) != expected:
+            raise ValueError("Current-run Excellent anchor is missing; prices unchanged.")
+        for vid in expected:
+            actual=data["proposals"][vid]; wanted=canonical[vid]
+            for field in wanted:
+                if field != "prepared_at" and actual.get(field) != wanted[field]:
+                    raise ValueError("Amazon preview amount or provenance differs from its evidence.")
+            report=data["reports"].get(vid,{})
+            for field in ("status","proposed_price_cad","pricing_basis","source_color","source_variant_id","verified_count"):
+                if str(report.get(field)) != str(canonical_reports[vid].get(field)):
+                    raise ValueError("Amazon report differs from its source evidence.")
+    return {}
+
+
 def validate_variant(variant, proposal, expected_price):
     if not isinstance(variant, dict):
         raise ValueError("Shopify variant is missing.")
@@ -345,6 +389,9 @@ def prepare_single_amazon(data, folder, selections):
         raise ValueError("Pricing settings changed. Run a new preview.")
     if len(selections) != 1:
         raise ValueError("Single Amazon mode requires exactly one Excellent variant.")
+    from amazon_grade_policy import POLICY
+    if data.get("pricing_policy") == POLICY:
+        raise ValueError("Amazon grade pricing requires full-group Review; single demo mode is unavailable.")
     item = selections[0]
     vid = item["variant_id"]
     proposal = data["proposals"].get(vid)
@@ -487,7 +534,8 @@ def apply_review(folder, run_id, selections, client=None, already_locked=False, 
         for proposal in siblings.values():
             validate_variant(client.read_variant(proposal["variant_id"]), proposal,
                              money(proposal["current_shopify_price_cad"], zero=True))
-            if single_amazon:
+            from amazon_grade_policy import POLICY
+            if single_amazon or data.get("pricing_policy") == POLICY:
                 continue
             # Colour fallback must still refer to a real sibling of this product.
             group_offers = [o for o in data["offers"].values() if

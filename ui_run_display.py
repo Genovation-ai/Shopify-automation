@@ -179,4 +179,4 @@ def preview_label(label):
 
 
 def pricing_rule_label(value):
-    return {"EXACT_COLOUR": "Matching colour offer", "ESTIMATED_GRADE_PRICE": "Calculated from condition prices"}.get(value, str(value).replace("_", " ").capitalize())
+    return {"EXACT_COLOUR": "Matching colour offer", "AMAZON_FALLBACK_EXCELLENT": "Calculated fallback from Excellent", "AMAZON_DERIVED_VERY_GOOD": "Calculated Very Good", "AMAZON_GRADE_CAPPED": "Amazon offer capped by grade rule", "ESTIMATED_GRADE_PRICE": "Calculated from condition prices"}.get(value, str(value).replace("_", " ").capitalize())

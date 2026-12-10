@@ -1,4 +1,4 @@
-"""Automated, non-interactive Amazon.ca search & offer verifier (Excellent & Very Good)."""
+"""Automated, non-interactive Amazon.ca search & offer verifier (Excellent, Good and Acceptable)."""
 import argparse
 import re
 from datetime import datetime
@@ -16,12 +16,13 @@ folder = get_data_dir()
 OFFER_FIELDS = [
     "checked_at", "shopify_variant_id", "model", "storage", "color",
     "condition", "store", "product_title", "price_cad", "seller",
-    "source_url", "status", "reason",
+    "source_url", "status", "reason", "amazon_condition",
 ]
 
 GRADE_LABELS = {
     "Excellent": "Refurbished - Excellent",
-    "Very Good": "Refurbished - Very Good",
+    "Good": "Refurbished - Good",
+    "Fair": "Refurbished - Acceptable",
 }
 
 
@@ -34,7 +35,7 @@ def queries_for(target):
         f"renewed {search_model_name(target['product_title'])} "
         f"{target['storage']} {target['color']}"
     )
-    grade_word = target["condition"]
+    grade_word = "Acceptable" if target["condition"] == "Fair" else target["condition"]
     if target["product_title"] == "iPhone 14":
         return [
             f"{base} nano SIM eSIM {grade_word}",
@@ -119,6 +120,10 @@ def confirm_iphone14_sim(title, evidence):
 
 
 def parse_and_verify_product(html, url, target):
+    match = re.fullmatch(r"https://www\.amazon\.ca/dp/([A-Z0-9]{10})", url)
+    if not match:
+        raise ValueError("Unexpected Amazon Canada product URL.")
+    asin = match.group(1)
     soup = BeautifulSoup(html, "lxml")
     title_el = soup.select_one("span#productTitle")
     if not title_el:
@@ -181,34 +186,35 @@ def parse_and_verify_product(html, url, target):
     if not expected_grade:
         raise ValueError(f"Unsupported Amazon condition: {target['condition']}")
 
-    buybox = soup.select_one("#desktop_buybox") or soup.select_one("#buybox") or soup
-    box_text = buybox.get_text("\n", strip=True)
-
-    # Locate the offer block matching the exact target condition
-    offer_block = None
-    for acc in buybox.select('[id^="newAccordionRow_"]'):
-        txt = acc.get_text("\n", strip=True)
-        if expected_grade in txt:
-            offer_block = txt
-            break
-    if offer_block is None:
-        if expected_grade in box_text:
-            offer_block = box_text
-        else:
-            seen_grades = sorted(
-                set(
-                    re.findall(
-                        r"Refurbished\s*[-–]\s*(Excellent|Very Good|Good|Acceptable|Fair|Premium)",
-                        box_text,
-                        re.I,
-                    )
-                )
-            )
-            if seen_grades:
-                raise ValueError(
-                    f"No {expected_grade} offer. Displayed: {', '.join(seen_grades)}"
-                )
-            raise ValueError(f"No {expected_grade} offer visible in buybox.")
+    buybox = soup.select_one("#desktop_buybox") or soup.select_one("#buybox")
+    if buybox is None:
+        raise ValueError("Amazon purchase panel is missing.")
+    # Each condition needs its own price, seller and availability evidence.
+    panels = buybox.select('[id^="newAccordionRow_"]') or [buybox]
+    matches = []
+    for panel in panels:
+        text = panel.get_text("\n", strip=True)
+        grades = {g.casefold() for g in re.findall(
+            r"Refurbished\s*[-–]\s*(Excellent|Very Good|Good|Acceptable|Fair|Premium)\b", text, re.I)}
+        wanted = expected_grade.split(" - ", 1)[1].casefold()
+        if grades == {wanted}:
+            matches.append(text)
+    if len(matches) != 1:
+        raise ValueError(f"No unambiguous {expected_grade} purchase panel with its own offer evidence.")
+    offer_block = matches[0]
+    currencies = {el.get("value") or el.get("content") or el.get_text(strip=True)
+                  for el in soup.select('input[name="currencyCode"], meta[itemprop="priceCurrency"]')}
+    # Amazon often keeps CAD in a hidden buybox item bound to the page ASIN.
+    suffix = "[customerVisiblePrice][currencyCode]"
+    for element in soup.select('input[name]'):
+        name = element.get("name", "")
+        if name.endswith(suffix):
+            prefix = name[:-len(suffix)]
+            bound = soup.find("input", attrs={"name": prefix + "[asin]"})
+            if bound and bound.get("value") == asin:
+                currencies.add(element.get("value", ""))
+    if currencies != {"CAD"}:
+        raise ValueError("CAD currency could not be confirmed unambiguously.")
 
     cleaned = re.sub(r"(?im)^\s*\$\d+(?:,\d{3})*\.\d{2}\s+delivery\b[^\n]*$", "", offer_block)
     prices = [
@@ -251,6 +257,7 @@ def process_targets(targets):
             "color": target["color"],
             "condition": target["condition"],
             "store": "Amazon.ca",
+            "amazon_condition": GRADE_LABELS.get(target["condition"], ""),
             "product_title": "",
             "price_cad": "",
             "seller": "",
