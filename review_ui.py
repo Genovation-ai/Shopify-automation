@@ -31,6 +31,8 @@ def render_review(st, folder):
     if cycle_active(folder):
         st.info("An automation cycle is running. Review and application are available after it finishes.")
         return
+    from cycle_review import render_cycle_review
+    render_cycle_review(st, folder)
     try:
         data = read_snapshot(folder)
         previews = list_previews(folder)
