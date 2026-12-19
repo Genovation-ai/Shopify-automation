@@ -1,6 +1,7 @@
 """Automated, non-interactive Amazon.ca search & offer verifier (Excellent, Good and Acceptable)."""
 import argparse
 import re
+from collections import Counter
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -31,60 +32,74 @@ def normalize(text):
 
 
 def queries_for(target):
-    base = (
-        f"renewed {search_model_name(target['product_title'])} "
-        f"{target['storage']} {target['color']}"
-    )
+    model = search_model_name(target["product_title"])
+    base = f"renewed {model} {target['storage']} {target['color']}"
     grade_word = "Acceptable" if target["condition"] == "Fair" else target["condition"]
-    if target["product_title"] == "iPhone 14":
+    if model == "iPhone 14":
         return [
             f"{base} nano SIM eSIM {grade_word}",
             f"{base} physical SIM unlocked renewed {grade_word}",
         ]
-    return [f"{base} {grade_word}"]
+    # A search title can say Renewed without spelling out Excellent. This
+    # changes discovery only: the product purchase panel must still verify it.
+    return [f"{base} {grade_word}",
+            f"{model} {target['storage']} {target['color']} unlocked renewed"]
 
 
 def search_candidates(target):
     seen = set()
     urls = []
-    for q in queries_for(target):
+    for query_number, q in enumerate(queries_for(target)[:2], 1):
         search_url = f"https://www.amazon.ca/s?k={quote_plus(q)}"
         html = fetch_html(search_url)
         soup = BeautifulSoup(html, "lxml")
-        for card in soup.select('[data-component-type="s-search-result"][data-asin]'):
+        cards = soup.select('[data-component-type="s-search-result"][data-asin]')
+        rejected = Counter()
+        before = len(urls)
+        for card in cards:
             asin = (card.get("data-asin") or "").strip()
             if not re.fullmatch(r"[A-Z0-9]{10}", asin) or asin in seen:
+                rejected["invalid_or_duplicate_asin"] += 1
                 continue
             headings = [
                 " ".join(h.get_text(" ", strip=True).split())
-                for h in card.select("h2")
-                if h.get_text(strip=True)
+                for h in card.select("h2") if h.get_text(strip=True)
             ]
             titles = [t for t in dict.fromkeys(headings) if t.casefold() != "amazon renewed"]
             if len(titles) != 1:
+                rejected["title_unclear"] += 1
                 continue
             title = titles[0]
             if re.search(r"\b(case|cover|wallet|protector|charger|cable|strap)\b", title, re.I):
+                rejected["accessory"] += 1
                 continue
-            if target["product_title"] == "iPhone 14" and re.search(
+            if search_model_name(target["product_title"]) == "iPhone 14" and re.search(
                 r"\be[\s-]?sim[\s-]*only\b|\bonly[\s-]+e[\s-]?sim\b", title, re.I
             ):
+                rejected["esim_only"] += 1
                 continue
             if not model_matches(title, target["product_title"]):
+                rejected["model"] += 1
                 continue
-            storage_pat = (
-                r"\b"
-                + re.escape(target["storage"]).replace("GB", r"\s*GB").replace("TB", r"\s*TB")
-                + r"\b"
-            )
+            storage_pat = (r"\b" + re.escape(target["storage"])
+                           .replace("GB", r"\s*GB").replace("TB", r"\s*TB") + r"\b")
             if not re.search(storage_pat, title, re.I):
+                rejected["storage"] += 1
                 continue
             if not re.search(r"\b" + re.escape(target["color"]) + r"\b", title, re.I):
+                rejected["colour"] += 1
                 continue
             seen.add(asin)
             urls.append(f"https://www.amazon.ca/dp/{asin}")
-            if len(urls) >= 3:
-                return urls
+            if len(urls) == 3:
+                break
+        counts = ",".join(f"{key}:{rejected[key]}" for key in sorted(rejected)) or "none"
+        print(f"[AMAZON DISCOVERY] query={query_number} cards={len(cards)} "
+              f"candidates={len(urls) - before} rejected={counts}", flush=True)
+        # Preserve both existing iPhone 14 SIM searches, sharing the same cap.
+        # Other models only use fallback if the first search has no candidates.
+        if len(urls) >= 3 or (urls and search_model_name(target["product_title"]) != "iPhone 14"):
+            return urls
     return urls
 
 

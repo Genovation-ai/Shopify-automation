@@ -49,7 +49,7 @@ def model_matches(title, target):
     title = re.sub(r"[-\u2010-\u2015]+", " ", title)
     normalize = lambda value: " ".join(value.casefold().split())
     models = re.findall(
-        r"\biphone\s+(?:\d{1,2}e?|se|xr|xs|x)"
+        r"\biphone\s+(?:\d{1,2}e?|se|xr|xs|x|air|duo)"
         r"(?:\s+pro(?:\s+max)?|\s+plus|\s+mini|\s+max)?\b",
         title, re.IGNORECASE,
     )
