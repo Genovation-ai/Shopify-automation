@@ -20,12 +20,12 @@ class DiscoveryTests(unittest.TestCase):
   with patch.object(a,'fetch_html',side_effect=pages) as fetch,contextlib.redirect_stdout(io.StringIO()) as log:
    result=a.search_candidates(t or target())
   return result,fetch.call_count,log.getvalue()
- def test_second_query_only_when_first_empty(self):
-  result,n,log=self.search(['<html></html>',card()]);self.assertEqual(n,2);self.assertEqual(result,['https://www.amazon.ca/dp/B08PP5MSVB']);self.assertIn('query=2',log)
+ def test_no_generic_second_search_when_first_empty(self):
+  result,n,log=self.search(['<html></html>',card()]);self.assertEqual((result,n),([],1));self.assertNotIn('query=2',log)
  def test_first_success_never_runs_fallback(self):
   result,n,_=self.search([card()]);self.assertEqual(n,1);self.assertEqual(len(result),1)
- def test_two_empty_pages_are_bounded(self):
-  result,n,_=self.search(['','']);self.assertEqual((result,n),([],2))
+ def test_empty_generic_search_is_one_request(self):
+  result,n,_=self.search(['','']);self.assertEqual((result,n),([],1))
  def test_three_candidate_cap_preserved(self):
   page=''.join(card(asin=f'B00000000{i}') for i in range(8));result,n,_=self.search([page]);self.assertEqual((len(result),n),(3,1))
  def test_wrong_model_storage_colour_accessory_rejected(self):
@@ -42,8 +42,8 @@ class DiscoveryTests(unittest.TestCase):
  def test_iphone14_preserves_second_search_with_shared_cap(self):
   t=target('iPhone 14');page=card('iPhone 14 64GB Black Unlocked nano SIM eSIM');second=card('iPhone 14 64GB Black Unlocked nano SIM eSIM',asin='B000000001')
   result,n,_=self.search([page,second],t);self.assertEqual(n,2);self.assertEqual(len(result),2)
- def test_fallback_removes_grade_only_from_search(self):
-  qs=a.queries_for(target());self.assertIn('Excellent',qs[0]);self.assertNotIn('Excellent',qs[1]);self.assertEqual(a.GRADE_LABELS['Excellent'],'Refurbished - Excellent')
+ def test_single_generic_query_retains_exact_grade(self):
+  qs=a.queries_for(target());self.assertEqual(len(qs),1);self.assertIn('Excellent',qs[0]);self.assertEqual(a.GRADE_LABELS['Excellent'],'Refurbished - Excellent')
  def test_air_duo_recognized_without_base_suffix_confusion(self):
   for name in ['iPhone Air','iPhone Duo']:
    self.assertTrue(model_matches(name+' 256GB Black',name));self.assertFalse(model_matches(name+' Pro 256GB Black',name));self.assertFalse(model_matches('iPhone 12 64GB Black',name))
@@ -54,13 +54,13 @@ class DiscoveryTests(unittest.TestCase):
  def test_candidate_has_no_offer_acceptance(self):
   result,_,_=self.search([card()]);self.assertEqual(len(result),1)
   with self.assertRaisesRegex(ValueError,'title missing'):a.parse_and_verify_product(card(),result[0],target())
- def test_process_fallback_still_requires_exact_grade(self):
-  t=target();pages=['',card(),product_html(grade='Good')]
+ def test_process_candidate_still_requires_exact_grade(self):
+  t=target();pages=[card(),product_html(grade='Good')]
   with patch.object(a,'load_url_cache',return_value={}),patch.object(a,'fetch_html',side_effect=pages),patch.object(a,'record_verified_mapping') as record,contextlib.redirect_stdout(io.StringIO()):
    result=a.process_targets([t])[0]
   self.assertEqual(result['status'],'HOLD');record.assert_not_called();self.assertEqual(result['price_cad'],'')
  def test_process_success_uses_product_price_and_provenance(self):
-  t=target();pages=['',card(),product_html(price='400.00')]
+  t=target();pages=[card(),product_html(price='400.00')]
   with patch.object(a,'load_url_cache',return_value={}),patch.object(a,'fetch_html',side_effect=pages),patch.object(a,'record_verified_mapping') as record,contextlib.redirect_stdout(io.StringIO()):
    result=a.process_targets([t])[0]
   self.assertEqual(result['status'],'VERIFIED');self.assertEqual(result['price_cad'],'400.00');self.assertEqual(result['source_url'],'https://www.amazon.ca/dp/B08PP5MSVB');record.assert_called_once()

@@ -40,10 +40,9 @@ def queries_for(target):
             f"{base} nano SIM eSIM {grade_word}",
             f"{base} physical SIM unlocked renewed {grade_word}",
         ]
-    # A search title can say Renewed without spelling out Excellent. This
-    # changes discovery only: the product purchase panel must still verify it.
-    return [f"{base} {grade_word}",
-            f"{model} {target['storage']} {target['color']} unlocked renewed"]
+    # Keep one generic discovery search per target. The extra generic query
+    # produced no additional candidates in the reviewed full-catalogue run.
+    return [f"{base} {grade_word}"]
 
 
 def search_candidates(target):
@@ -97,7 +96,7 @@ def search_candidates(target):
         print(f"[AMAZON DISCOVERY] query={query_number} cards={len(cards)} "
               f"candidates={len(urls) - before} rejected={counts}", flush=True)
         # Preserve both existing iPhone 14 SIM searches, sharing the same cap.
-        # Other models only use fallback if the first search has no candidates.
+        # All other models have one discovery query.
         if len(urls) >= 3 or (urls and search_model_name(target["product_title"]) != "iPhone 14"):
             return urls
     return urls
